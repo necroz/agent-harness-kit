@@ -1,0 +1,35 @@
+diff --git a/app/statuses.py b/app/statuses.py
+index 0a2295f..3496b42 100644
+--- a/app/statuses.py
++++ b/app/statuses.py
+@@ -1 +1,9 @@
+ STATUSES = ("NEW", "DONE")
++
++LABELS = {"NEW": "Новая", "DONE": "Готово"}
++
++
++def label(status):
++    if status not in LABELS:
++        raise ValueError(f"unknown status: {status}")
++    return LABELS[status]
+diff --git a/tests/test_statuses.py b/tests/test_statuses.py
+index 539ab42..e221682 100644
+--- a/tests/test_statuses.py
++++ b/tests/test_statuses.py
+@@ -1,12 +1,15 @@
+ import unittest
+ 
+-from app.statuses import STATUSES
++from app.statuses import STATUSES, label
+ 
+ 
+ class StatusesTest(unittest.TestCase):
+     def test_statuses(self):
+         self.assertEqual(STATUSES, ("NEW", "DONE"))
+ 
++    def test_label_known_status(self):
++        self.assertEqual(label("NEW"), "Новая")
++
+ 
+ if __name__ == "__main__":
+     unittest.main()

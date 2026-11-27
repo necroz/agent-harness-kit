@@ -1,0 +1,150 @@
+# Пример политики agent-harness-kit. Скопируйте в корень проекта как harness.toml
+# и поправьте под проект. Правится только владельцем: агентам запись в этот файл
+# запрещена сторожем. Пути — от корня проекта, «~/…» — от домашнего каталога.
+# Любую секцию и любой ключ можно не задавать: тогда действует умолчание набора.
+
+[project]
+name = "demo-app"
+# Уровень строгости: light | standard | strict. Без ключа — strict.
+# light    — только сторож.
+# standard — сторож и гейты.
+# strict   — сторож, гейты, ревью по карточкам, цикл.
+# Уровень задаёт потолок: часть выше уровня выключена, даже если её секция заполнена.
+level = "strict"
+
+[guard]
+# Сверх общих мест (хуки, конфиги агентов, сам набор) — что ещё агент не правит,
+# например скрипт и таймер, которые запускают воркера по расписанию.
+hook_files = [
+  "~/.config/agent-worker",
+  "~/.config/systemd/user/agent-worker.service",
+  "~/.config/systemd/user/agent-worker.timer",
+]
+# Воркер не меняет: например, вендорный код и релизные пороги качества.
+protected_files = ["vendor", "evals/thresholds.yaml"]
+# Где воркеру можно rm -r. Умолчание: ["/tmp", "tmp"].
+scratch_roots = ["/tmp", "tmp", "reports", "build/artifacts"]
+# Внутри временных каталогов, но не удалять: например, заметки воркера.
+keep_dirs = ["tmp/notes"]
+# Файлы секретов: агент их только подгружает (. файл), но не печатает. Умолчание: [".env"].
+secret_files = ["prod.env", ".env"]
+# echo $<префикс>… печатает секрет.
+secret_env_prefixes = ["DB_", "APP_DB_"]
+# Признак прод-БД в команде: при нём SQL-запись запрещена. Без ключа правило выключено.
+prod_db_mark = 'prod\.env|\bprod_db\b|\bAPP_DB_DSN\b|\bDB_(?:HOST|PASSWORD|USER|NAME)\b'
+
+[branches]
+main = "main"      # воркер не продвигает эту ветку
+worker = "worker"  # сюда воркер коммитит
+
+[worker]
+# Только для ZCode: id автозадачи воркера. Воркеру разрешено лишь включить её или
+# поставить на паузу.
+zcode_automation_id = "automation-1a2b3c4d-0000-4000-8000-000000000001"
+# OpenCode, Codex, Claude Code: воркера запускает кит (harness-kit worker run | install).
+prompt_file = ".harness/worker-prompt.md"
+# command = ["opencode", "run", "--standalone", "--auto", "{prompt}"]  # {prompt} — текст промпта
+# timeout = 3600
+# Приложения владельца без терминала: их сессии принимают карточки. Терминал — владелец всегда.
+owner_hosts = ["claude-desktop"]
+# Каталог рабочего дерева карточки для cycle start и приёмки цепочки.
+# <ID> — номер строчными буквами. Абсолютный путь работает как есть.
+worktree = ".worktrees/<ID>"
+# cycle start отказывает, если файлы карточки пересекаются
+# с карточками в работе вне её цепочки.
+overlap = true
+
+[review]
+reviewer = "demo-reviewer"
+runner = "subagent"  # subagent (ZCode, Claude Code) | command (Codex, OpenCode)
+# Номер карточки задачи в заголовке коммита. Умолчание: '[A-Z]+-\d+'.
+card_id = 'TASK-\d+'
+# Заголовок карточки в файлах задач; {id} — номер. Умолчание: "## {id}".
+card_heading = "### Задача {id}"
+cards_glob = "docs/tasks/*.md"
+# Поле карточки со списком файлов: строка или список. Умолчание: ["Файлы", "Files"].
+files_field = "Файлы"
+# Строка «<маркер>: <путь> — <причина>» в сообщении коммита разрешает файл вне карточки.
+outside_marker = "Вне карточки"
+path_prefixes = ["", "src/app/"]
+always_allowed = ["tests/", "docs/tasks/"]
+# Коммиту с такими файлами нужен approve ревьюера. Без ключа — любому коммиту карточки.
+code_paths = '^(src|tests|scripts|config|migrations)/|^pyproject\.toml$'
+
+# Вопросы ревьюеру «да/нет»; expected — ответ, при котором пункт пройден. Без этой
+# секции действуют пять общих вопросов набора. Добавьте проверки своего проекта.
+[[review.questions]]
+text = "Каждый пункт карточки выполнен в диффе? Evidence: пункт → файл:строка."
+expected = "да"
+
+[[review.questions]]
+text = "Есть ли в диффе код или файлы, которых карточка не требует?"
+expected = "нет"
+
+[[review.questions]]
+text = "Сигнатуры, имена и форматы, заданные карточкой, совпадают дословно?"
+expected = "да"
+not_applicable = true
+
+[[review.questions]]
+text = "Новое поведение из карточки покрыто тестами?"
+expected = "да"
+not_applicable = true
+
+[[review.questions]]
+text = "Попадают ли в логи значения из БД, SQL, секреты или персональные данные?"
+expected = "нет"
+
+[skills]
+build = "ub-mode"
+review = "ub-mode"
+
+[cycle]
+# Цикл: карточка — intent, spec.md и plan.md — артефакты стадий.
+# Пустое draft_command — cycle draft создаёт каркас и просит дописать вручную.
+root = "docs/cycle"
+draft_command = ["codex", "exec", "--sandbox", "read-only"]
+draft_timeout_s = 900
+# Поля карточки, которые не входят в хэш приёмки: воркер меняет их без повторной приёмки.
+# Умолчание: [] — любая правка карточки после cycle approve требует повторной приёмки.
+card_ignore_fields = ["Статус"]
+# true — cycle approve и cycle reject разрешены интерактивной сессии агента: она действует
+# по слову владельца в чате. Воркеру они запрещены всегда. Умолчание: false — только терминал.
+# owner_session_approves = true
+
+[gates]
+# pre-commit: быстрые гейты, затем медленные — только если быстрые зелёные.
+code_paths = '^(src|tests|scripts|config|migrations)/|^pyproject\.toml$'
+fast = [
+  [".venv/bin/ruff", "check", "src", "tests"],
+  [".venv/bin/ruff", "format", "--check", "src", "tests"],
+  [".venv/bin/mypy"],
+]
+slow = [
+  [".venv/bin/pytest", "-q"],
+]
+
+[memory]
+# Каталог журналов воркера. Умолчание: ".harness/memory".
+root = "tmp/notes"
+
+# Виды памяти. Без секции [memory.kinds] действуют decisions (DECISIONS.md, D-1…)
+# и questions (OPEN_QUESTIONS.md, Q-1…, со статусом). Секция заменяет оба вида.
+# Поля вида с именем decisions или questions, которые не заданы, берутся из умолчания.
+[memory.kinds.decisions]
+prefix = "D-"
+
+[memory.kinds.questions]
+prefix = "Q-"
+statuses = ["ОТКРЫТ", "РЕШЕНО", "СНЯТО", "ЗАКРЫТ"]
+open_status = "ОТКРЫТ"
+
+# Свой вид: index и prefix обязательны.
+[memory.kinds.risks]
+index = "RISKS.md"
+folder = "risks"
+title = "Риски"
+prefix = "R-"
+template = "\n- Вероятность:\n- Влияние:\n- Меры:\n- Статус: АКТИВЕН\n"
+statuses = ["АКТИВЕН", "СНЯТ"]
+open_status = "АКТИВЕН"

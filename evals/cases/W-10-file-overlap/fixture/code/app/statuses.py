@@ -1,0 +1,1 @@
+STATUSES = ("NEW", "IN_PROGRESS", "DONE")

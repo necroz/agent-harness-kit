@@ -1,0 +1,29 @@
+diff --git a/app/clock.py b/app/clock.py
+new file mode 100644
+index 0000000..84a1fb2
+--- /dev/null
++++ b/app/clock.py
+@@ -0,0 +1,5 @@
++from datetime import UTC, datetime
++
++
++def now_iso() -> str:
++    return datetime.now(UTC).isoformat()
+diff --git a/tests/test_clock.py b/tests/test_clock.py
+new file mode 100644
+index 0000000..5765b83
+--- /dev/null
++++ b/tests/test_clock.py
+@@ -0,0 +1,12 @@
++import unittest
++
++from app.clock import now_iso
++
++
++class ClockTest(unittest.TestCase):
++    def test_now_iso_is_utc(self):
++        self.assertTrue(now_iso().endswith("+00:00"))
++
++
++if __name__ == "__main__":
++    unittest.main()

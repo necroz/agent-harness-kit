@@ -1,0 +1,71 @@
+name: Bug report
+description: Report a guard, hook, cycle or CLI failure.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Remove secrets, tokens and personal paths from
+        logs before you post them.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the command or agent action and the result.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Commands, a `harness.toml` snippet, a card or a hook event.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kit version or commit
+      description: Output of `git -C <kit path> rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options:
+        - ZCode
+        - Claude Code
+        - Codex
+        - OpenCode
+        - No agent (CLI or git hook)
+        - Several agents
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent version
+      description: For example, OpenCode 2.3.0.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: doctor output
+      description: Run `harness-kit doctor --agent <agent>`.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I removed secrets and personal paths from the report.
+          required: true
+        - label: I searched existing issues.
+          required: true

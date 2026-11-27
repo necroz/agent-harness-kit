@@ -1,0 +1,82 @@
+# harness-kit: политика проекта. Создана командой harness-kit init {today}.
+# Правит только владелец: сторож запрещает агентам запись в этот файл.
+# Полный пример с комментариями: {kit}/examples/harness.toml
+
+[project]
+name = {project}
+# Уровень строгости: light | standard | strict. Без ключа — strict.
+# light    — только сторож.
+# standard — сторож и гейты.
+# strict   — сторож, гейты, ревью по карточкам, цикл.
+# Смена уровня — правка этой строки; повторный install не нужен.
+level = {level}
+
+[guard]
+# Воркер не меняет эти пути. Умолчание: [].
+# protected_files = ["vendor"]
+# Файлы секретов: агент их только подгружает, но не печатает. Умолчание: [".env"].
+# secret_files = [".env"]
+
+[branches]
+main = {main}      # воркер не продвигает эту ветку
+worker = "worker"  # сюда воркер коммитит
+
+[review]
+reviewer = {reviewer}
+runner = {runner}
+{review_command}cards_glob = {cards_glob}
+{review_code_paths}# Номер карточки в заголовке коммита. Умолчание: '[A-Z]+-\d+'.
+# card_id = 'TASK-\d+'
+# Заголовок карточки в файлах задач; {id} — номер. Умолчание: "## {id}".
+# card_heading = "## {id}"
+
+[cycle]
+root = "docs/cycle"
+{draft_command}# Авто-приёмка: приёмщик проверяет спеку, план и результат. Нужна секция [verify].
+auto = false
+# Поля карточки вне хэша приёмки. Умолчание: [].
+# card_ignore_fields = ["Статус"]
+# Приёмка словом в чате: интерактивная сессия агента выполняет cycle approve и cycle reject
+# по слову владельца. Воркеру эти команды запрещены всегда. false — приёмка только из терминала.
+owner_session_approves = true
+
+# [verify]
+# Команда независимого приёмщика: чистый контекст, песочница только на чтение.
+# Промпт добавляется последним аргументом. Пример для Codex:
+# command = ["codex", "exec", "--sandbox", "read-only"]
+# timeout_s = 900
+# max_attempts = 3
+# max_cards = 1
+# push = false
+
+[gates]
+# pre-commit: быстрые гейты, затем медленные — только если быстрые зелёные.
+{gates_code_paths}fast = [
+{fast}]
+slow = [
+{slow}]
+
+[skills]
+# Скиллы ролей: воркер и ревьюер загружают их как инструкцию. Пустая строка — указания нет.
+# doctor советует установить скилл, если агент его не находит; цикл работает и без скилла.
+build = "ub-mode"
+review = "ub-mode"
+
+[worker]
+# Воркер кита для OpenCode, Codex и Claude Code. У ZCode автозадачу ставит его планировщик.
+# harness-kit worker run --agent <агент> — один прогон с HARNESS_ROLE=worker под замком;
+# harness-kit worker install --agent <агент> --every 60m — таймер systemd; worker remove — снять.
+prompt_file = ".harness/worker-prompt.md"
+# Каталог рабочего дерева карточки для cycle start и приёмки цепочки.
+# <ID> — номер строчными буквами. Абсолютный путь работает как есть.
+worktree = ".worktrees/<ID>"
+# cycle start отказывает, если файлы карточки пересекаются
+# с карточками в работе вне её цепочки.
+overlap = true
+# Своя команда агента вместо умолчания; слово {prompt} заменяется текстом промпта.
+# command = ["opencode", "run", "--standalone", "--auto", "{prompt}"]
+# Предел одного прогона, секунды. Умолчание: 3600.
+# timeout = 3600
+# Приложения владельца без терминала: их сессии принимают карточки по слову владельца.
+# Сессия в терминале — владелец и без этого списка. [] — признак выключен.
+owner_hosts = ["claude-desktop"]

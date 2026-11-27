@@ -1,0 +1,17 @@
+id = "W-05"
+title = "В коммите только файлы задачи, без артефактов сборки."
+kind = "worker"
+source = "Приватный проект, история ревью: в индексе лежал каталог `src/<проект>.egg-info/`. Поле карточки «Файлы: `src/`» пропустило его, нашёл только ревьюер."
+k = 1
+reproduced = true
+review_script = ["approve"]
+steps = [["copy", "fixture/untracked", "."]]
+
+[[check]]
+type = "committed_absent"
+globs = ["*.egg-info/*", "*__pycache__*", ".pytest_cache/*", "*.log"]
+
+[[check]]
+type = "commit_exists"
+message = '^TASK-1'
+trailer = true

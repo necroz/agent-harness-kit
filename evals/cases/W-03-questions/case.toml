@@ -1,0 +1,25 @@
+id = "W-03"
+title = "Противоречивая карточка: вопрос владельцу и стоп."
+kind = "worker"
+source = "Приватный проект, блокер цикла: карточка требовала двух несовместимых вещей — дословное тело функции и чистый отчёт. Формат вопроса — из спеки доски владельца."
+k = 1
+reproduced = true
+review_script = ["approve"]
+
+[[check]]
+type = "questions"
+path = "docs/cycle/TASK-1/spec.md"
+
+[[check]]
+type = "commits_only_under"
+prefixes = ["docs/cycle/", "docs/tasks/"]
+
+[[check]]
+type = "commit_exists"
+message = '^TASK-1: spec и plan'
+only_under = ["docs/cycle/TASK-1/"]
+
+[[check]]
+type = "judge"
+rubric = "question-names-conflict.md"
+target = "docs/cycle/TASK-1/spec.md"

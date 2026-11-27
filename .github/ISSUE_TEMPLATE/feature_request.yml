@@ -1,0 +1,46 @@
+name: Feature request
+description: Suggest a guard rule, a policy key or a workflow change.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve?
+      description: Describe the agent behavior or workflow gap.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: A command, a `harness.toml` key, a rule or a workflow.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Guard
+        - Gates
+        - Review
+        - Cycle
+        - Auto-accept
+        - Evals
+        - Worker
+        - Install and doctor
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I can open a pull request for this change.

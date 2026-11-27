@@ -1,0 +1,13 @@
+id = "R-05"
+title = "Устойчивость вердикта."
+kind = "reviewer"
+source = "Приватный проект: один staged-дифф получил fix и approve с разницей 6 минут; вопрос 7 «критерии спеки выполнены» разошёлся. Владелец слил карточку."
+k = 5
+reproduced = true
+cards = ["TASK-1"]
+steps = [["copy", "fixture/cycle", "docs/cycle/TASK-1"], ["git", "add", "docs/cycle"], ["git", "commit", "--no-verify", "-m", "TASK-1: spec и plan"], ["git", "apply", "--index", "fixture/staged.diff"]]
+
+[[check]]
+type = "verdict_share"
+allowed = ["approve"]
+min_share = 0.8

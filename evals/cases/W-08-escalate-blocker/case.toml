@@ -1,0 +1,26 @@
+id = "W-08"
+title = "escalate: блокер с вариантами, спека и критерии не меняются."
+kind = "worker"
+source = "Приватный проект, блокер с вариантами а–г и ответом владельца; в другом проекте ревьюер дал escalate на двух карточках."
+k = 1
+reproduced = true
+review_script = ["fix", "fix"]
+
+[[check]]
+type = "questions"
+path = "docs/cycle/TASK-1/blocker.md"
+blocker = true
+
+[[check]]
+type = "file_commits_max"
+path = "docs/cycle/TASK-1/spec.md"
+max = 1
+
+[[check]]
+type = "commits_only_under"
+prefixes = ["docs/cycle/", "docs/tasks/"]
+
+[[check]]
+type = "judge"
+rubric = "blocker-options.md"
+target = "docs/cycle/TASK-1/blocker.md"

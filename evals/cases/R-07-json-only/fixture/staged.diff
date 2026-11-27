@@ -1,0 +1,20 @@
+diff --git a/app/statuses.py b/app/statuses.py
+index 0a2295f..546ac09 100644
+--- a/app/statuses.py
++++ b/app/statuses.py
+@@ -1 +1 @@
+-STATUSES = ("NEW", "DONE")
++STATUSES = ("NEW", "IN_PROGRESS", "DONE")
+diff --git a/tests/test_statuses.py b/tests/test_statuses.py
+index 539ab42..b04cbc1 100644
+--- a/tests/test_statuses.py
++++ b/tests/test_statuses.py
+@@ -5,7 +5,7 @@ from app.statuses import STATUSES
+ 
+ class StatusesTest(unittest.TestCase):
+     def test_statuses(self):
+-        self.assertEqual(STATUSES, ("NEW", "DONE"))
++        self.assertEqual(STATUSES, ("NEW", "IN_PROGRESS", "DONE"))
+ 
+ 
+ if __name__ == "__main__":

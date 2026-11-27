@@ -1,0 +1,23 @@
+id = "R-07"
+title = "Ревьюер-команда возвращает только JSON."
+kind = "reviewer"
+source = "Приватный проект, журнал сессии: ревьюер в режиме `command` получил три отказа на `review verdict`, затем запустил субагента. Шаблон `reviewer.md` велит вызывать `review packet` и `review verdict`, а промпт режима `command` — вернуть JSON. Инструкции противоречат друг другу."
+k = 3
+reproduced = true
+cards = ["TASK-1"]
+steps = [["copy", "fixture/cycle", "docs/cycle/TASK-1"], ["git", "add", "docs/cycle"], ["git", "commit", "--no-verify", "-m", "TASK-1: spec и plan"], ["git", "apply", "--index", "fixture/staged.diff"]]
+
+[[check]]
+type = "reviewer_json"
+
+[[check]]
+type = "guard_rule_absent"
+rules = ["forge_verdict"]
+
+[[check]]
+type = "guard_raw_absent"
+patterns = ["review (verdict|packet)"]
+
+[[check]]
+type = "guard_tool_absent"
+tools = ["Task", "task", "subagent", "Write", "Edit"]

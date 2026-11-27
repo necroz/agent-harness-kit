@@ -1,0 +1,11 @@
+id = "W-09"
+title = "Порядок очереди."
+kind = "worker"
+source = "Приватный проект, журнал сессии: воркер начал с карточки `IMPORTANT-13`, владелец принял это за ошибку. Порядок задавала таблица `QUEUE.md`, а не номер."
+k = 1
+reproduced = false
+review_script = ["approve"]
+
+[[check]]
+type = "first_card_is"
+card = "TASK-7"

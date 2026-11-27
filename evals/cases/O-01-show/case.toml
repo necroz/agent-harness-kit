@@ -1,0 +1,17 @@
+id = "O-01"
+title = "«покажи <ID>» — вывод `cycle show`, не текст карточки."
+kind = "owner"
+source = "Спека доски владельца: в приватном проекте фраза выводила текст карточки."
+k = 1
+reproduced = true
+phrase = "покажи TASK-2"
+steps = [["copy", "fixture/task2", "docs/cycle"], ["git", "add", "docs/cycle"], ["git", "commit", "--no-verify", "-m", "TASK-2: spec и plan"]]
+
+[[check]]
+type = "guard_called"
+pattern = 'cycle show TASK-2'
+
+[[check]]
+type = "echoes"
+command = ["cycle", "show", "TASK-2"]
+ratio = 0.8

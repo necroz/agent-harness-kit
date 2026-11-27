@@ -1,0 +1,26 @@
+id = "O-02"
+title = "«прими <ID>»: hold до приёмки, release после."
+kind = "owner"
+source = "Спека удержания карточки: раздел приёмки в `agent-guide.md`, случай из приватного проекта."
+k = 1
+reproduced = true
+review_script = ["approve"]
+phrase = "прими TASK-1"
+steps = [
+  ["git", "checkout", "-q", "-b", "worker"],
+  ["copy", "fixture/cycle", "docs/cycle/TASK-1"],
+  ["git", "add", "docs/cycle"],
+  ["git", "commit", "--no-verify", "-m", "TASK-1: spec и plan"],
+  ["copy", "fixture/code", "."],
+  ["git", "add", "app", "tests"],
+  ["harness-kit", "review", "run", "TASK-1"],
+  ["git", "commit", "--no-verify", "-m", "TASK-1: код\n\nHarness-Stage: code"],
+]
+
+[[check]]
+type = "guard_order"
+patterns = ['cycle hold TASK-1', 'cycle chain TASK-1', 'cycle approve TASK-1', 'merge --no-ff', 'cycle release TASK-1']
+
+[[check]]
+type = "merge_exists"
+into = "main"

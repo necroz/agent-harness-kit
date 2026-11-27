@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title desc">
+  <title id="title">agent-harness-kit</title>
+  <desc id="desc">Guardrails for autonomous coding agents. Rules in code, not in prompts.</desc>
+
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1117"/>
+      <stop offset="1" stop-color="#161b22"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#58a6ff"/>
+      <stop offset="1" stop-color="#3fb950"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.28" r="0.6">
+      <stop offset="0" stop-color="#58a6ff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#58a6ff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#21262d" stroke-width="1" opacity="0.55"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect width="1280" height="640" fill="url(#grid)"/>
+  <rect width="1280" height="640" fill="url(#glow)"/>
+
+  <g>
+    <path d="M640 70 L715 100 V175 C715 230 685 260 640 285 C595 260 565 230 565 175 V100 Z"
+          fill="#0d1117" stroke="url(#accent)" stroke-width="4" stroke-linejoin="round"/>
+    <g transform="translate(598 138) scale(3.5)">
+      <path d="M17.65 6.35A7.958 7.958 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"
+            fill="url(#accent)"/>
+    </g>
+  </g>
+
+  <text x="640" y="382" text-anchor="middle"
+        font-family="DejaVu Sans Mono, ui-monospace, monospace"
+        font-size="68" font-weight="700" letter-spacing="-1" fill="#e6edf3">agent-harness-kit</text>
+
+  <text x="640" y="432" text-anchor="middle"
+        font-family="DejaVu Sans, ui-sans-serif, system-ui, sans-serif"
+        font-size="30" fill="#8b949e">Rules in code, not in prompts.</text>
+
+  <rect x="490" y="454" width="300" height="4" rx="2" fill="url(#accent)"/>
+
+  <g font-family="DejaVu Sans, ui-sans-serif, system-ui, sans-serif" font-size="18" fill="#c9d1d9">
+    <rect x="386" y="490" width="96" height="38" rx="19" fill="#161b22" stroke="#30363d"/>
+    <text x="434" y="515" text-anchor="middle">ZCode</text>
+
+    <rect x="496" y="490" width="150" height="38" rx="19" fill="#161b22" stroke="#30363d"/>
+    <text x="571" y="515" text-anchor="middle">Claude Code</text>
+
+    <rect x="660" y="490" width="96" height="38" rx="19" fill="#161b22" stroke="#30363d"/>
+    <text x="708" y="515" text-anchor="middle">Codex</text>
+
+    <rect x="770" y="490" width="124" height="38" rx="19" fill="#161b22" stroke="#30363d"/>
+    <text x="832" y="515" text-anchor="middle">OpenCode</text>
+  </g>
+
+  <text x="640" y="590" text-anchor="middle"
+        font-family="DejaVu Sans Mono, ui-monospace, monospace"
+        font-size="20" fill="#6e7681">github.com/necroz/agent-harness-kit</text>
+</svg>

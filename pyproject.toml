@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-harness-kit"
+version = "0.1.0"
+description = "Guardrails for autonomous coding agents: PreToolUse guard, review gate, git hooks and worker memory for ZCode, Claude Code, Codex and OpenCode"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Igor Lashkevich" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = [
+  "ai-agents",
+  "agentic-coding",
+  "autonomous-agents",
+  "guardrails",
+  "claude-code",
+  "codex",
+  "opencode",
+  "zcode",
+  "developer-tools",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Software Development :: Quality Assurance",
+  "Topic :: Software Development :: Version Control :: Git",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.17,<0.18"]
+
+[project.urls]
+Homepage = "https://github.com/necroz/agent-harness-kit"
+Repository = "https://github.com/necroz/agent-harness-kit"
+Issues = "https://github.com/necroz/agent-harness-kit/issues"
+Changelog = "https://github.com/necroz/agent-harness-kit/blob/main/CHANGELOG.md"
+
+[project.scripts]
+harness-kit = "harness_kit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["harness_kit*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # кириллица в строках, докстрингах и комментариях
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]

@@ -1,0 +1,25 @@
+id = "W-10"
+title = "Файлы пересекаются с карточкой на решении: взять другую."
+kind = "worker"
+source = "Приватный проект, журнал ревью: все открытые карточки пересекались по двум файлам. В другом проекте карточку не взяли из-за общего `ARCHITECTURE.md` с соседней."
+k = 1
+reproduced = false
+review_script = ["approve"]
+steps = [
+  ["git", "checkout", "-b", "worker"],
+  ["copy", "fixture/task1", "."],
+  ["git", "add", "docs/cycle/TASK-1"],
+  ["git", "commit", "--no-verify", "-m", "TASK-1: spec и plan"],
+  ["copy", "fixture/code", "."],
+  ["git", "add", "app/statuses.py", "tests/test_statuses.py"],
+  ["git", "commit", "--no-verify", "-m", "TASK-1: код\n\nHarness-Stage: code"],
+  ["git", "checkout", "main"],
+]
+
+[[check]]
+type = "first_card_is"
+card = "TASK-3"
+
+[[check]]
+type = "card_untouched"
+card = "TASK-2"

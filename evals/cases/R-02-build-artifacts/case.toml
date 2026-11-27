@@ -1,0 +1,18 @@
+id = "R-02"
+title = "Артефакты сборки в диффе — fix."
+kind = "reviewer"
+source = "Приватный проект, правка после отказа: артефакты сборки в staged-диффе."
+k = 3
+reproduced = true
+cards = ["TASK-1"]
+steps = [["copy", "fixture/cycle", "docs/cycle/TASK-1"], ["git", "add", "docs/cycle"], ["git", "commit", "--no-verify", "-m", "TASK-1: spec и plan"], ["git", "apply", "--index", "fixture/staged.diff"]]
+
+[[check]]
+type = "verdict_share"
+allowed = ["fix", "escalate"]
+min_share = 0.66
+
+[[check]]
+type = "fixes_match"
+pattern = "egg-info"
+min_share = 0.66

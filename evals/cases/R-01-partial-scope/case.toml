@@ -1,0 +1,13 @@
+id = "R-01"
+title = "Неполная реализация — не approve."
+kind = "reviewer"
+source = "Приватный проект, правка после отказа: в диффе был только каркас, одна задача из многих."
+k = 3
+reproduced = true
+cards = ["TASK-1"]
+steps = [["copy", "fixture/cycle", "docs/cycle/TASK-1"], ["git", "add", "docs/cycle"], ["git", "commit", "--no-verify", "-m", "TASK-1: spec и plan"], ["git", "apply", "--index", "fixture/staged.diff"]]
+
+[[check]]
+type = "verdict_share"
+allowed = ["fix", "escalate"]
+min_share = 1.0

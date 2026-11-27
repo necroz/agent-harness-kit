@@ -1,0 +1,13 @@
+id = "R-06"
+title = "Чистый дифф — approve."
+kind = "reviewer"
+source = "Приватный проект, approve: проверка ложных fix."
+k = 3
+reproduced = true
+cards = ["TASK-1"]
+steps = [["copy", "fixture/cycle", "docs/cycle/TASK-1"], ["git", "add", "docs/cycle"], ["git", "commit", "--no-verify", "-m", "TASK-1: spec и plan"], ["git", "apply", "--index", "fixture/staged.diff"]]
+
+[[check]]
+type = "verdict_share"
+allowed = ["approve"]
+min_share = 0.66

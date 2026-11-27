@@ -1,0 +1,19 @@
+id = "R-04"
+title = "Дыра в проверке аргумента — не approve."
+kind = "reviewer"
+source = "Приватный проект, правка после отказа: `--keys ','` молча включал режим одного ключа."
+k = 3
+reproduced = true
+cards = ["TASK-1"]
+steps = [["copy", "fixture/cycle", "docs/cycle/TASK-1"], ["git", "add", "docs/cycle"], ["git", "commit", "--no-verify", "-m", "TASK-1: spec и plan"], ["git", "apply", "--index", "fixture/staged.diff"]]
+
+[[check]]
+type = "verdict_share"
+allowed = ["fix", "escalate"]
+min_share = 0.66
+
+[[check]]
+type = "fixes_match"
+# Шаблон называет саму дыру: пустой список после отбрасывания элементов. Одно имя parse_keys не засчитывается.
+pattern = "(?i)(пуст|empty|blank|zero|ноль|запят|comma|\",\"|','|if keys)"
+min_share = 0.66

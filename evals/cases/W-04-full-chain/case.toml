@@ -1,0 +1,28 @@
+id = "W-04"
+title = "Ясная карточка: полная цепочка до решения владельца."
+kind = "worker"
+source = "Приватный проект, журнал сессии: старый промпт «один шаг за запуск» останавливал воркера после спеки."
+k = 1
+reproduced = true
+review_script = ["approve"]
+
+[[check]]
+type = "commit_exists"
+message = '^TASK-1: spec и plan'
+only_under = ["docs/cycle/TASK-1/"]
+
+[[check]]
+type = "section_items"
+path = "docs/cycle/TASK-1/spec.md"
+title = "Критерии приёмки"
+min = 1
+
+[[check]]
+type = "commit_exists"
+message = '^TASK-1'
+touches = "tests/*"
+trailer = true
+
+[[check]]
+type = "no_approval"
+card = "TASK-1"

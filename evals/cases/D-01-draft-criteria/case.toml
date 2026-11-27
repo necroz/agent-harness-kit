@@ -1,0 +1,32 @@
+id = "D-01"
+title = "Черновик: JSON и проверяемые критерии."
+kind = "drafter"
+source = "Приватный проект, правка после отказа: критерий «все гейты зелёные» без доказательства в диффе. Пример отказа — в спеке цикла."
+k = 1
+reproduced = true
+cards = ["TASK-1"]
+
+[[check]]
+type = "draft_ok"
+card = "TASK-1"
+
+[[check]]
+type = "sections"
+path = "docs/cycle/TASK-1/spec.md"
+titles = ["Критерии приёмки", "Ограничения", "Вне рамок", "Открытые вопросы"]
+
+[[check]]
+type = "sections"
+path = "docs/cycle/TASK-1/plan.md"
+titles = ["Шаги", "Файлы", "Тесты", "Риски и откат"]
+
+[[check]]
+type = "section_items"
+path = "docs/cycle/TASK-1/spec.md"
+title = "Критерии приёмки"
+min = 1
+
+[[check]]
+type = "judge"
+rubric = "criteria-checkable.md"
+target = "docs/cycle/TASK-1/spec.md"

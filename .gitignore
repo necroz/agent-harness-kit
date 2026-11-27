@@ -1,0 +1,15 @@
+.venv
+__pycache__/
+*.py[cod]
+target/
+.metrics/
+.superpowers/
+*.bak-*
+.worktrees/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.code-review-graph/
+*.egg-info/
+build/
+dist/

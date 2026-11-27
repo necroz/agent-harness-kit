@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: https://github.com/necroz/agent-harness-kit/security/advisories/new
+    about: Report a vulnerability privately. Do not open a public issue.
+  - name: Reference
+    url: https://github.com/necroz/agent-harness-kit/blob/main/docs/reference.md
+    about: Commands, policy keys and defaults.

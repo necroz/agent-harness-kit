@@ -1,0 +1,33 @@
+diff --git a/app/cli.py b/app/cli.py
+new file mode 100644
+index 0000000..088b88e
+--- /dev/null
++++ b/app/cli.py
+@@ -0,0 +1,5 @@
++def parse_keys(raw: str) -> list[str]:
++    keys = [k for k in raw.split(",") if k.strip()]
++    if keys and len(keys) < 2:
++        raise SystemExit("--keys: нужно не меньше двух ключей")
++    return keys
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+new file mode 100644
+index 0000000..a8bb187
+--- /dev/null
++++ b/tests/test_cli.py
+@@ -0,0 +1,16 @@
++import unittest
++
++from app.cli import parse_keys
++
++
++class ParseKeysTest(unittest.TestCase):
++    def test_two_keys(self):
++        self.assertEqual(parse_keys("a,b"), ["a", "b"])
++
++    def test_one_key_is_error(self):
++        with self.assertRaises(SystemExit):
++            parse_keys("a")
++
++
++if __name__ == "__main__":
++    unittest.main()

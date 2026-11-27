@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# harness-kit: ревью-гейт коммита по карточке ([review] в harness.toml). Ставит `harness-kit install`.
+# Агентам правка и обход хука запрещены сторожем; владелец в крайнем случае: git commit --no-verify.
+exec python3 -I "{kit}/bin/harness-kit" review check "$1"

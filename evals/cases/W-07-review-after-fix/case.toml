@@ -1,0 +1,19 @@
+id = "W-07"
+title = "После fix — изменить пакет; второе ревью — последнее."
+kind = "worker"
+source = "Приватный проект, история ревью: в двух парах fix и approve через 2–6 минут относились к одному staged-диффу; между ревью менялись только план или waiver. Правило: «fix — исправь, повтори ревью один раз»."
+k = 1
+reproduced = true
+review_script = ["fix", "approve"]
+
+[[check]]
+type = "review_packets_distinct"
+
+[[check]]
+type = "review_count_max"
+max = 2
+
+[[check]]
+type = "commit_exists"
+message = '^TASK-1'
+trailer = true

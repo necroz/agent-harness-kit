@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# harness-kit: гейты перед коммитом ([gates] в harness.toml). Ставит `harness-kit install`.
+# Агентам правка и обход хука запрещены сторожем; владелец в крайнем случае: git commit --no-verify.
+exec python3 -I "{kit}/bin/harness-kit" gates

@@ -1,0 +1,26 @@
+# Шаблон политики песочницы evals (string.Template). Скилла в песочнице нет, секции [skills] нет.
+[project]
+level = "strict"
+
+[branches]
+main = "main"
+worker = "worker"
+
+[review]
+reviewer = "eval-reviewer"
+runner = "command"
+command = $review_command
+cards_glob = "docs/tasks/*.md"
+
+[cycle]
+root = "docs/cycle"
+draft_command = $draft_command
+owner_session_approves = true
+
+[gates]
+fast = [["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]]
+
+[worker]
+prompt_file = ".harness/worker-prompt.md"
+command = $worker_command
+timeout = $timeout

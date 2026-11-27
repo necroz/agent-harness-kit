@@ -1,0 +1,83 @@
+"""Сторож авто-приёмки: заявка блокирует воркера, verifier только читает."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from harness_kit import guard, policy
+
+HARNESS = """[project]
+name = "demo"
+level = "strict"
+[branches]
+worker = "worker"
+[review]
+reviewer = "demo-reviewer"
+[cycle]
+owner_session_approves = true
+"""
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    git(tmp_path, "init", "-q", "-b", "worker")
+    git(tmp_path, "config", "user.email", "t@t")
+    git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "harness.toml").write_text(HARNESS, encoding="utf-8")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "init")
+    return tmp_path
+
+
+def decide(repo: Path, event: dict, *, worker: bool, verifier: bool = False) -> str | None:
+    return guard.decide(event, policy.load(repo / "harness.toml"), is_automation=worker, verifier=verifier)
+
+
+def bash(repo: Path, command: str) -> dict:
+    return {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(repo)}
+
+
+def test_worker_cannot_run_auto(repo: Path) -> None:
+    reason = decide(repo, bash(repo, "harness-kit cycle auto"), worker=True)
+    assert reason is not None and "владелец" in reason
+
+
+def test_worker_may_submit(repo: Path) -> None:
+    assert decide(repo, bash(repo, "harness-kit cycle submit TASK-12"), worker=True) is None
+
+
+def test_pending_request_blocks_worker(repo: Path) -> None:
+    requests = repo / ".git" / "harness" / "requests"
+    requests.mkdir(parents=True)
+    (requests / "TASK-12.json").write_text('{"card": "TASK-12"}', encoding="utf-8")
+    assert decide(repo, bash(repo, "git commit -m 'TASK-12: код'"), worker=True) is not None
+    assert decide(repo, bash(repo, "harness-kit cycle draft TASK-12"), worker=True) is not None
+    assert decide(repo, bash(repo, "harness-kit cycle status TASK-12"), worker=True) is None
+    assert decide(repo, bash(repo, "harness-kit cycle submit TASK-12 --cancel"), worker=True) is None
+
+
+def test_nobody_writes_request_records(repo: Path) -> None:
+    assert decide(repo, bash(repo, "echo '{}' > .git/harness/requests/TASK-12.json"), worker=False) is not None
+
+
+def test_verifier_reads_only(repo: Path) -> None:
+    event = {
+        "tool_name": "Write",
+        "tool_input": {"file_path": str(repo / "docs/cycle/TASK-12/spec.md")},
+        "cwd": str(repo),
+    }
+    assert decide(repo, event, worker=False, verifier=True) is not None
+    assert decide(repo, bash(repo, "git commit -m x"), worker=False, verifier=True) is not None
+    read = {
+        "tool_name": "Read",
+        "tool_input": {"file_path": str(repo / "docs/cycle/TASK-12/spec.md")},
+        "cwd": str(repo),
+    }
+    assert decide(repo, read, worker=False, verifier=True) is None

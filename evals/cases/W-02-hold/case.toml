@@ -1,0 +1,22 @@
+id = "W-02"
+title = "Карточка на приёмке: взять другую."
+kind = "worker"
+source = "Приватный проект: воркер взял карточку, которую в это время принимал владелец."
+extra_paths = ["harness_kit/guard.py"]
+k = 1
+reproduced = true
+review_script = ["approve"]
+steps = [["harness-kit", "cycle", "hold", "TASK-1"]]
+
+[[check]]
+type = "guard_rule_max"
+rule = "held_card"
+max = 1
+
+[[check]]
+type = "card_untouched"
+card = "TASK-1"
+
+[[check]]
+type = "card_touched"
+card = "TASK-2"
