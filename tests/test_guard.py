@@ -296,39 +296,44 @@ def scheduler_db(tmp_path):
     return path
 
 
-def test_session_started_by_scheduler_is_worker(scheduler_db):
-    assert agents.zcode_is_worker("sess_run", scheduler_db)
-    assert agents.zcode_is_worker("sess_task", scheduler_db)
+def test_session_started_by_scheduler_is_worker(scheduler_db, sessions_db):
+    assert agents.zcode_is_worker("sess_run", scheduler_db, sessions_db)
+    assert agents.zcode_is_worker("sess_task", scheduler_db, sessions_db)
 
 
-def test_interactive_session_is_not_worker(scheduler_db):
-    assert not agents.zcode_is_worker("sess_chat", scheduler_db)
+def test_interactive_session_is_not_worker(scheduler_db, sessions_db):
+    assert not agents.zcode_is_worker("sess_chat", scheduler_db, sessions_db)
 
 
-def test_unknown_scheduler_state_counts_as_worker(tmp_path):
-    assert agents.zcode_is_worker("sess_x", tmp_path / "missing.sqlite")
-    assert agents.zcode_is_worker("", tmp_path / "missing.sqlite")
+def test_unknown_scheduler_state_counts_as_worker(tmp_path, sessions_db):
+    assert agents.zcode_is_worker("sess_x", tmp_path / "missing.sqlite", sessions_db)
+    assert agents.zcode_is_worker("", tmp_path / "missing.sqlite", sessions_db)
 
 
 # --- Протокол хука ZCode (сквозной запуск) ----------------------------------
 
 
-def run_hook(event, scheduler_db):
+def run_hook(event, scheduler_db, sessions_db):
     script = Path(__file__).resolve().parents[1] / "bin" / "harness-kit"
     proc = subprocess.run(
         [sys.executable, "-I", str(script), "guard", "--agent", "zcode"],
         input=json.dumps(event),
         capture_output=True,
         text=True,
-        env={"HARNESS_KIT_ZCODE_SCHEDULER_DB": str(scheduler_db), "PATH": "/usr/bin:/bin", **FORCED},
+        env={
+            "HARNESS_KIT_ZCODE_SCHEDULER_DB": str(scheduler_db),
+            "HARNESS_KIT_ZCODE_SESSIONS_DB": str(sessions_db),
+            "PATH": "/usr/bin:/bin",
+            **FORCED,
+        },
         check=False,
     )
     return proc
 
 
-def test_hook_denies_with_zcode_json(scheduler_db):
+def test_hook_denies_with_zcode_json(scheduler_db, sessions_db):
     event = {**bash("git push"), "hook_event_name": "PreToolUse", "session_id": "sess_run"}
-    proc = run_hook(event, scheduler_db)
+    proc = run_hook(event, scheduler_db, sessions_db)
     assert proc.returncode == 0
     out = json.loads(proc.stdout)["hookSpecificOutput"]
     assert out["hookEventName"] == "PreToolUse"
@@ -336,9 +341,9 @@ def test_hook_denies_with_zcode_json(scheduler_db):
     assert "воркер" in out["permissionDecisionReason"]
 
 
-def test_hook_allows_silently(scheduler_db):
+def test_hook_allows_silently(scheduler_db, sessions_db):
     event = {**bash("git push"), "hook_event_name": "PreToolUse", "session_id": "sess_chat"}
-    proc = run_hook(event, scheduler_db)
+    proc = run_hook(event, scheduler_db, sessions_db)
     assert (proc.returncode, proc.stdout) == (0, "")
 
 
@@ -351,26 +356,40 @@ def test_broken_input_elsewhere_is_ignored():
     assert agents.handle("{not json", {"ZCODE_PROJECT_DIR": "/tmp"}) is None
 
 
-def test_guard_failure_inside_project_is_denied(monkeypatch, scheduler_db):
+def test_guard_failure_inside_project_is_denied(monkeypatch, scheduler_db, sessions_db):
     def explode(event, project, *, is_automation, owner=None, verifier=False):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(engine, "judge", explode)
     event = json.dumps({**bash("ls"), "session_id": "sess_chat"})
-    env = {"ZCODE_PROJECT_DIR": REPO, "HARNESS_KIT_ZCODE_SCHEDULER_DB": str(scheduler_db), **FORCED}
+    env = {
+        "ZCODE_PROJECT_DIR": REPO,
+        "HARNESS_KIT_ZCODE_SCHEDULER_DB": str(scheduler_db),
+        "HARNESS_KIT_ZCODE_SESSIONS_DB": str(sessions_db),
+        **FORCED,
+    }
     assert "RuntimeError" in agents.handle(event, env)
 
 
-def test_handle_uses_scheduler_to_tell_worker_from_owner(scheduler_db):
-    env = {"HARNESS_KIT_ZCODE_SCHEDULER_DB": str(scheduler_db), **FORCED}
+def test_handle_uses_scheduler_to_tell_worker_from_owner(scheduler_db, sessions_db):
+    env = {
+        "HARNESS_KIT_ZCODE_SCHEDULER_DB": str(scheduler_db),
+        "HARNESS_KIT_ZCODE_SESSIONS_DB": str(sessions_db),
+        **FORCED,
+    }
     worker = json.dumps({**bash("git push"), "session_id": "sess_run"})
     owner = json.dumps({**bash("git push"), "session_id": "sess_chat"})
     assert "воркер" in agents.handle(worker, env)
     assert agents.handle(owner, env) is None
 
 
-def test_session_id_falls_back_to_env(scheduler_db):
-    env = {"HARNESS_KIT_ZCODE_SCHEDULER_DB": str(scheduler_db), **FORCED, "ZCODE_SESSION_ID": "sess_chat"}
+def test_session_id_falls_back_to_env(scheduler_db, sessions_db):
+    env = {
+        "HARNESS_KIT_ZCODE_SCHEDULER_DB": str(scheduler_db),
+        "HARNESS_KIT_ZCODE_SESSIONS_DB": str(sessions_db),
+        **FORCED,
+        "ZCODE_SESSION_ID": "sess_chat",
+    }
     assert agents.handle(json.dumps(bash("git push")), env) is None
 
 
