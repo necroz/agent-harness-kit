@@ -59,12 +59,18 @@ project-specific; a full commented example is in
 |---|---|---|
 | `[guard]` | protected files, scratch directories, secret files, prod database marker | hooks and agent configs; `/tmp`, `tmp`; `.env`; prod database rule off |
 | `[branches]` | main branch and worker branch | `main`, `worker` |
-| `[worker]` | card worktree directory and file overlap check | `.worktrees/<ID>`, check on |
+| `[worker]` | card worktree directory, file overlap check, ZCode automation list | `.worktrees/<ID>`, check on, one `zcode_automation_id` |
 | `[review]` | card number, card heading, files field, outside-card marker, reviewer questions | `[A-Z]+-\d+`, `## {id}`, `Файлы` or `Files`, `Вне карточки`, five general questions |
 | `[skills]` | worker skill and reviewer skill | no hints |
 | `[gates]` | fast and slow pre-commit commands | no gates |
 | `[cycle]` | artifact directory, draft command, card fields outside the approval hash, approval from an owner session | cycle off; `docs/cycle`; scaffold without a generator; the whole card is hashed; approval only from the terminal |
 | `[memory]` | journal directory and memory kinds `[memory.kinds.<name>]` | `.harness/memory`; `decisions` (D-1…) and `questions` (Q-1…) |
+
+Several ZCode workers: `[worker] zcode_automation_ids = ["automation-…", "automation-…"]`.
+The list length is the number of concurrent agents. The guard allows pausing and
+handing over any automation from the list; a single `zcode_automation_id` works as
+before. Workers take cards with `cycle claim`: it prevents two agents from taking
+one card or cards with shared files.
 
 A task card is a section of a markdown file from `review.cards_glob`. The section
 heading contains the number, for example `## TASK-12 — status reference`. The files
@@ -136,6 +142,16 @@ cards are read from the main directory.
   mark does not make a card unready: the row gets the note "owner is accepting",
   and readiness is decided by the stage. So after `hold` the command prints the
   merge command.
+- `harness-kit cycle claim <ID> [--check]` — take the card under a lease.
+  The command atomically checks the lease, file overlap, dependencies and the
+  "owner is accepting" hold; for a new card it creates the branch and worktree.
+  Exit code 0 — the card is taken, code 2 — not eligible, go to the next card.
+  `--check` only checks and changes nothing. Several workers take cards with this
+  command: one card — one lease.
+- `harness-kit cycle heartbeat <ID>` — extend the lease on long steps.
+- `harness-kit cycle unclaim <ID> [--force]` — drop the lease. `--force` lets the
+  owner drop a foreign or stale lease. A lease without a heartbeat lives
+  `TTL_MINUTES` (150 minutes).
 - `harness-kit cycle start <ID>` — create the card branch and worktree.
   The base is the branch of the nearest unmerged dependency, otherwise `main`. The
   command refuses if the base does not contain other unmerged dependencies or the

@@ -73,6 +73,11 @@ worktree = ".worktrees/<ID>"
 # cycle start отказывает, если файлы карточки пересекаются
 # с карточками в работе вне её цепочки.
 overlap = true
+# Автозадачи ZCode: пауза и эстафета разрешены только этим id.
+# Одиночная задача — zcode_automation_id, параллельные воркеры — список:
+# длина списка равна числу одновременных агентов.
+# zcode_automation_id = "automation-…"
+# zcode_automation_ids = ["automation-…", "automation-…"]
 # Своя команда агента вместо умолчания; слово {prompt} заменяется текстом промпта.
 # command = ["opencode", "run", "--standalone", "--auto", "{prompt}"]
 # Предел одного прогона, секунды. Умолчание: 3600.

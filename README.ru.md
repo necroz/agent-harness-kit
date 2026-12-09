@@ -133,6 +133,9 @@ flowchart LR
 | `harness-kit cycle show TASK-12` | Что с этой карточкой? |
 | `harness-kit cycle chain TASK-12` | Готова ли цепочка к приёмке? |
 | `harness-kit cycle start TASK-12` | Создать ветку и рабочее дерево карточки. |
+| `harness-kit cycle claim TASK-12` | Взять карточку под аренду; код 2 — карточка не подходит, бери следующую. |
+| `harness-kit cycle heartbeat TASK-12` | Продлить аренду на длинном шаге. |
+| `harness-kit cycle unclaim TASK-12` | Снять аренду; `--force` — владелец снимает чужую. |
 | `harness-kit cycle accept-chain TASK-12` | Принять и слить всю цепочку. |
 
 Записи приёмки лежат в git-каталоге и не коммитятся. Свежий клон требует

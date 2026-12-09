@@ -10,7 +10,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness_kit import board, chains, cycle, gates, review
+from harness_kit import board, chains, claims, cycle, gates, review
 from harness_kit.policy import Policy
 
 
@@ -144,11 +144,23 @@ def _cleanup(repo: Path, plan: list[_Card]) -> set[str]:
     return failed
 
 
+def _refuse_claimed(repo: Path, card: str, rules: review.Rules, pol: Policy) -> None:
+    """Приёмка не начинается, пока карточку цепочки держит живая аренда воркера."""
+    busy = claims.live_claims(repo)
+    for item in chains.acceptance_chain(repo, card, rules, pol):
+        held = busy.get(item)
+        if held is not None:
+            raise SystemExit(
+                f"{item}: карточка занята воркером {held.session} с {held.heartbeat}; приёмка остановлена"
+            )
+
+
 def accept(repo: Path, card: str, rules: review.Rules, pol: Policy) -> str:
     """Принять цепочку: отметки, базы, спеки, слияние tip, гейты, удаление деревьев."""
     _worktree_branch(pol, "cycle accept-chain")
     _main_checkout(repo, pol, "cycle accept-chain", clean=True)
     card = chains.canonical(repo, card, rules)
+    _refuse_claimed(repo, card, rules, pol)
     plan = _plan(repo, card, rules, pol)
     requests = pol.requested_cards()
     for item in plan:

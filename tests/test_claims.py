@@ -1,0 +1,257 @@
+"""Аренды карточек: один воркер — одна карточка, пересечения файлов исключены."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from harness_kit import chainflow, claims, cycle, policy
+from harness_kit import review as rg
+
+HARNESS = """[project]
+name = "demo"
+[branches]
+main = "main"
+worker = "card/<ID>"
+[review]
+reviewer = "demo-reviewer"
+card_id = 'TASK-\\d+'
+cards_glob = "docs/tasks/*.md"
+always_allowed = ["docs/"]
+code_paths = '^(src|tests)/'
+[cycle]
+root = "docs/cycle"
+"""
+
+CARDS = """# Карточки
+
+## TASK-12 — база
+- Файлы: `src/a.py`
+
+## TASK-13 — зависимая
+- Зависимости: TASK-12
+- Файлы: `src/b.py`
+
+## TASK-20 — чужая
+- Файлы: `src/b.py`
+
+## TASK-21 — вторая зависимая
+- Зависимости: TASK-12
+- Файлы: `src/c.py`
+
+## TASK-22 — пересекается с базой
+- Файлы: `src/a.py`
+"""
+
+SPEC = """# спека
+
+## Критерии приёмки
+- Готово.
+
+## Открытые вопросы
+- Нет.
+"""
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    git(tmp_path, "init", "-q", "-b", "main")
+    git(tmp_path, "config", "user.email", "t@t")
+    git(tmp_path, "config", "user.name", "t")
+    (tmp_path / "docs" / "tasks").mkdir(parents=True)
+    (tmp_path / "docs" / "tasks" / "TASKS.md").write_text(CARDS, encoding="utf-8")
+    (tmp_path / "harness.toml").write_text(HARNESS, encoding="utf-8")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "init")
+    return tmp_path
+
+
+def load(repo: Path) -> tuple[rg.Rules, policy.Policy]:
+    pol = policy.load(repo / "harness.toml")
+    return rg.rules_from(pol), pol
+
+
+def add_card(repo: Path, card: str, file: str, base: str = "main") -> Path:
+    """Рабочее дерево карточки с закоммиченными спекой, планом и кодом."""
+    tree = repo / ".worktrees" / card.lower()
+    git(repo, "worktree", "add", "-q", "-b", f"card/{card.lower()}", str(tree), base)
+    git(tree, "config", "user.email", "t@t")
+    git(tree, "config", "user.name", "t")
+    folder = tree / "docs" / "cycle" / card
+    folder.mkdir(parents=True)
+    (folder / "spec.md").write_text(SPEC, encoding="utf-8")
+    (folder / "plan.md").write_text("# план\n", encoding="utf-8")
+    target = tree / file
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(f"VALUE = {card!r}\n", encoding="utf-8")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-q", "-m", f"{card}: артефакты и код\n\nHarness-Stage: code")
+    return tree
+
+
+def test_claim_takes_open_card_and_creates_worktree(repo: Path) -> None:
+    rules, pol = load(repo)
+    result = claims.claim(repo, "TASK-12", rules, pol, session="s1")
+    tree = repo / ".worktrees" / "task-12"
+    assert result.code == 0
+    assert tree.is_dir()
+    assert (tree / "docs" / "tasks" / "TASKS.md").is_file()  # ветка от main
+    assert claims.claim_path(repo, "TASK-12").is_file()
+    assert "TASK-12" in result.text and "task-12" in result.text
+
+
+def test_claim_is_exclusive(repo: Path) -> None:
+    rules, pol = load(repo)
+    assert claims.claim(repo, "TASK-12", rules, pol, session="s1").code == 0
+    second = claims.claim(repo, "TASK-12", rules, pol, session="s2")
+    assert second.code == 2 and "занята" in second.text
+
+
+def test_same_session_may_repeat_claim(repo: Path) -> None:
+    rules, pol = load(repo)
+    assert claims.claim(repo, "TASK-12", rules, pol, session="s1").code == 0
+    again = claims.claim(repo, "TASK-12", rules, pol, session="s1")
+    assert again.code == 0 and "ваша" in again.text
+
+
+def test_claim_refuses_file_overlap(repo: Path) -> None:
+    rules, pol = load(repo)
+    add_card(repo, "TASK-12", "src/a.py")
+    result = claims.claim(repo, "TASK-22", rules, pol, session="s2")
+    assert result.code == 2 and "пересекаются" in result.text
+
+
+def test_claim_refuses_overlap_with_claim_without_worktree(repo: Path) -> None:
+    rules, pol = load(repo)
+    assert claims.claim(repo, "TASK-12", rules, pol, session="s1").code == 0
+    git(repo, "worktree", "remove", "--force", str(repo / ".worktrees" / "task-12"))
+    result = claims.claim(repo, "TASK-22", rules, pol, session="s2")
+    assert result.code == 2 and "пересекаются" in result.text
+
+
+def test_claim_refuses_unfinished_dependency(repo: Path) -> None:
+    rules, pol = load(repo)
+    result = claims.claim(repo, "TASK-13", rules, pol, session="s1")
+    assert result.code == 2 and "зависимость TASK-12" in result.text
+
+
+def test_claim_takes_card_after_dependency_finished(repo: Path) -> None:
+    rules, pol = load(repo)
+    add_card(repo, "TASK-12", "src/a.py")
+    result = claims.claim(repo, "TASK-13", rules, pol, session="s1")
+    assert result.code == 0
+    tree = repo / ".worktrees" / "task-13"
+    assert (tree / "src" / "a.py").is_file()  # база — ветка зависимости
+
+
+def test_claim_refuses_base_without_other_dependency(repo: Path) -> None:
+    rules, pol = load(repo)
+    cards = (repo / "docs/tasks/TASKS.md").read_text(encoding="utf-8")
+    cards = cards.replace(
+        "- Зависимости: TASK-12\n- Файлы: `src/b.py`",
+        "- Зависимости: TASK-12, TASK-20\n- Файлы: `src/b.py`",
+    )
+    (repo / "docs/tasks/TASKS.md").write_text(cards, encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "зависимость 13 — 12 и 20")
+    add_card(repo, "TASK-12", "src/a.py")
+    add_card(repo, "TASK-20", "src/d.py")
+    result = claims.claim(repo, "TASK-13", rules, pol, session="s1")
+    assert result.code == 2 and "база card/task-20 не содержит" in result.text
+
+
+def test_claim_refuses_merged_card(repo: Path) -> None:
+    rules, pol = load(repo)
+    add_card(repo, "TASK-12", "src/a.py")
+    chainflow.accept(repo, "TASK-12", rules, pol)
+    result = claims.claim(repo, "TASK-12", rules, pol, session="s1")
+    assert result.code == 2 and "влита" in result.text
+
+
+def test_claim_refuses_held_card(repo: Path) -> None:
+    rules, pol = load(repo)
+    cycle.hold(repo, ["TASK-12"], rules)
+    result = claims.claim(repo, "TASK-12", rules, pol, session="s1")
+    assert result.code == 2 and "приёмк" in result.text
+
+
+def test_claim_check_creates_nothing(repo: Path) -> None:
+    rules, pol = load(repo)
+    checked = claims.claim(repo, "TASK-12", rules, pol, session="s1", check=True)
+    assert checked.code == 0 and not (repo / ".worktrees" / "task-12").exists()
+    assert not claims.claim_path(repo, "TASK-12").exists()
+
+
+def test_heartbeat_and_unclaim(repo: Path) -> None:
+    rules, pol = load(repo)
+    assert claims.claim(repo, "TASK-12", rules, pol, session="s1").code == 0
+    assert claims.heartbeat(repo, "TASK-12", rules, pol, session="s1").code == 0
+    foreign = claims.unclaim(repo, "TASK-12", rules, pol, session="s2")
+    assert foreign.code == 2 and "чужая" in foreign.text
+    assert claims.unclaim(repo, "TASK-12", rules, pol, session="s1").code == 0
+    assert not claims.claim_path(repo, "TASK-12").exists()
+    assert claims.claim(repo, "TASK-12", rules, pol, session="s2").code == 0
+
+
+def test_stale_claim_expires(repo: Path) -> None:
+    rules, pol = load(repo)
+    assert claims.claim(repo, "TASK-12", rules, pol, session="s1").code == 0
+    path = claims.claim_path(repo, "TASK-12")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    old = datetime.now(UTC) - timedelta(minutes=claims.TTL_MINUTES + 1)
+    record["heartbeat"] = old.isoformat(timespec="seconds")
+    path.write_text(json.dumps(record), encoding="utf-8")
+    result = claims.claim(repo, "TASK-12", rules, pol, session="s2")
+    assert result.code == 0
+
+
+def test_claim_race_gives_one_card(repo: Path) -> None:
+    rules, pol = load(repo)
+
+    def take(pair: tuple[str, str]) -> int:
+        card, session = pair
+        return claims.claim(repo, card, rules, pol, session=session).code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        codes = list(pool.map(take, [("TASK-12", "s1"), ("TASK-22", "s2")]))
+    assert sorted(codes) == [0, 2]  # одна карточка взята, вторая пересекается
+
+
+def test_accept_refuses_claimed_card(repo: Path) -> None:
+    rules, pol = load(repo)
+    add_card(repo, "TASK-12", "src/a.py")
+    assert claims.claim(repo, "TASK-12", rules, pol, session="s1").code == 0
+    with pytest.raises(SystemExit, match="занята"):
+        chainflow.accept(repo, "TASK-12", rules, pol)
+
+
+def test_accept_ignores_stale_claim(repo: Path) -> None:
+    rules, pol = load(repo)
+    add_card(repo, "TASK-12", "src/a.py")
+    assert claims.claim(repo, "TASK-12", rules, pol, session="s1").code == 0
+    path = claims.claim_path(repo, "TASK-12")
+    record = json.loads(path.read_text(encoding="utf-8"))
+    old = datetime.now(UTC) - timedelta(minutes=claims.TTL_MINUTES + 1)
+    record["heartbeat"] = old.isoformat(timespec="seconds")
+    path.write_text(json.dumps(record), encoding="utf-8")
+    chainflow.accept(repo, "TASK-12", rules, pol)
+    assert (repo / "src" / "a.py").is_file()
+
+
+def test_cli_claim_returns_code_for_prompt(repo: Path, monkeypatch) -> None:
+    from harness_kit import cli
+
+    monkeypatch.chdir(repo)
+    assert cli.main(["cycle", "claim", "TASK-12", "--session", "s1"]) == 0
+    assert cli.main(["cycle", "claim", "TASK-22", "--session", "s2"]) == 2
+    assert cli.main(["cycle", "heartbeat", "TASK-12", "--session", "s1"]) == 0
+    assert cli.main(["cycle", "unclaim", "TASK-12", "--session", "s1"]) == 0

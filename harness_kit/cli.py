@@ -5,6 +5,8 @@ review packet|verdict|run T-1 …      ревью коммита по карто
 review check <файл сообщения>        хук commit-msg
 cycle draft|status T-1               черновик spec.md и plan.md, стадия и следующий шаг ([cycle] в harness.toml)
 cycle start T-1                      ветка и рабочее дерево карточки от базы цепочки
+cycle claim T-1 [--check]            аренда карточки: атомарный выбор воркера, для новой — ветка и дерево
+cycle heartbeat|unclaim T-1          продлить или снять аренду; unclaim --force — владелец снимает чужую
 cycle approve T-1 … | reject T-1 "причина"   приёмка и отказ: только владелец, агенту запрещает сторож
 cycle hold|release T-1 …             отметка «на приёмке»: воркеру сторож не даёт трогать карточку
 cycle show T-1 | queue               что сделано по карточке; какие карточки ждут владельца (только чтение)
@@ -34,7 +36,21 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from harness_kit import agents, auto, board, bootstrap, chainflow, cycle, gates, install, memory, policy, review, worker
+from harness_kit import (
+    agents,
+    auto,
+    board,
+    bootstrap,
+    chainflow,
+    claims,
+    cycle,
+    gates,
+    install,
+    memory,
+    policy,
+    review,
+    worker,
+)
 
 
 def project_root() -> Path:
@@ -191,10 +207,48 @@ CYCLE_ACTIONS = {
 }
 
 
+CLAIM_ACTIONS = ("claim", "heartbeat", "unclaim")
+SESSION_ENV = ("ZCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "HARNESS_SESSION_ID")
+
+
+def session_of(args: argparse.Namespace) -> str:
+    """Сессия из --session или переменной окружения агента."""
+    if args.session:
+        return str(args.session)
+    return next((os.environ[name] for name in SESSION_ENV if os.environ.get(name)), "")
+
+
+def claim_command(args: argparse.Namespace, rules: review.Rules, repo: Path) -> int:
+    """claim, heartbeat и unclaim: код 0 — взял, 2 — не подходит, переходи к следующей."""
+    if len(args.cards) != 1:
+        print(f"cycle {args.action}: нужна одна карточка", file=sys.stderr)
+        return 2
+    pol = project_policy()
+    session = session_of(args)
+    if args.action == "claim":
+        result = claims.claim(
+            repo,
+            args.cards[0],
+            rules,
+            pol,
+            session=session,
+            automation=args.automation,
+            check=args.check,
+        )
+    elif args.action == "heartbeat":
+        result = claims.heartbeat(repo, args.cards[0], rules, pol, session=session)
+    else:
+        result = claims.unclaim(repo, args.cards[0], rules, pol, session=session, force=args.force)
+    print(result.text)
+    return result.code
+
+
 def cycle_command(args: argparse.Namespace) -> int:
     rules, repo = project_rules()
     if level_refused(rules, "cycle", "цикл выключен"):
         return 2
+    if args.action in CLAIM_ACTIONS:
+        return claim_command(args, rules, repo)
     action = CYCLE_ACTIONS[args.action]
     if not action.counts(len(args.cards)):
         print(f"cycle {args.action}: {action.need}", file=sys.stderr)
@@ -260,9 +314,12 @@ def parser() -> argparse.ArgumentParser:
     rev.add_argument("items", nargs="+")
     rev.set_defaults(run=review_command)
     cyc = sub.add_parser("cycle")
-    cyc.add_argument("action", choices=tuple(CYCLE_ACTIONS))
+    cyc.add_argument("action", choices=tuple(CYCLE_ACTIONS) + CLAIM_ACTIONS)
     cyc.add_argument("cards", nargs="*")
     cyc.add_argument("--force", action="store_true")
+    cyc.add_argument("--check", action="store_true", help="claim: только проверить, ничего не менять")
+    cyc.add_argument("--session", default="", help="сессия воркера; по умолчанию ZCODE_SESSION_ID")
+    cyc.add_argument("--automation", default="", help="id автозадачи воркера — для записи аренды")
     cyc.add_argument("--note", default="")
     cyc.add_argument("--cancel", action="store_true")
     cyc.add_argument("--dry-run", action="store_true")

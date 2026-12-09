@@ -114,6 +114,7 @@ class Policy:
     reviewer: str
     schedule_tools: frozenset[str]
     zcode_worker_id: str | None  # автозадача ZCode: включение и пауза разрешены
+    zcode_worker_ids: tuple[str, ...] = ()  # все автозадачи воркера; первая — zcode_worker_id
     worker_worktree: str = ".worktrees/<ID>"  # каталог рабочего дерева карточки
     overlap_check: bool = True  # cycle start проверяет пересечение файлов
     level: str = DEFAULT_LEVEL  # project.level как в файле
@@ -222,10 +223,21 @@ def pattern(value: str | None) -> re.Pattern[str] | None:
     return re.compile(value, re.IGNORECASE)
 
 
+def automation_ids(worker: dict[str, Any]) -> tuple[str, ...]:
+    """id автозадач ZCode: список zcode_automation_ids плюс одиночный zcode_automation_id."""
+    raw = worker.get("zcode_automation_ids", [])
+    single = worker.get("zcode_automation_id")
+    values = [value for value in raw if isinstance(value, str) and value.strip()] if isinstance(raw, list) else []
+    if isinstance(single, str) and single.strip():
+        values.append(single)
+    return tuple(dict.fromkeys(values))
+
+
 def from_dict(data: dict[str, Any], root: Path) -> Policy:
     guard, branches = data.get("guard", {}), data.get("branches", {})
     worker, review = data.get("worker", {}), data.get("review", {})
     prefixes = guard.get("secret_env_prefixes", [])
+    ids = automation_ids(worker)
     return Policy(
         root=root,
         name=data.get("project", {}).get("name", root.name),
@@ -240,7 +252,8 @@ def from_dict(data: dict[str, Any], root: Path) -> Policy:
         worker_branch=branches.get("worker", "worker"),
         reviewer=review.get("reviewer", "harness-reviewer"),
         schedule_tools=frozenset(worker.get("schedule_tools", list(DEFAULT_SCHEDULE_TOOLS))),
-        zcode_worker_id=worker.get("zcode_automation_id"),
+        zcode_worker_id=ids[0] if ids else None,
+        zcode_worker_ids=ids,
         worker_worktree=str(worker.get("worktree", ".worktrees/<ID>")),
         overlap_check=bool(worker.get("overlap", True)),
         level=str(data.get("project", {}).get("level", DEFAULT_LEVEL)),

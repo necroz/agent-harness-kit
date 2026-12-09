@@ -445,27 +445,39 @@ def write_prod_db(call: Call) -> str | None:
     return None
 
 
-def is_worker_toggle(statement: re.Match[str], raw: str, worker_id: str | None) -> bool:
-    """UPDATE automations, который только включает или ставит на паузу воркера."""
-    if not worker_id:
+def worker_ids(policy: Policy) -> tuple[str, ...]:
+    """Все автозадачи воркера: список, иначе одиночный id."""
+    if policy.zcode_worker_ids:
+        return policy.zcode_worker_ids
+    return (policy.zcode_worker_id,) if policy.zcode_worker_id else ()
+
+
+def is_worker_toggle(statement: re.Match[str], raw: str, workers: tuple[str, ...]) -> bool:
+    """UPDATE automations, который только включает или ставит на паузу одну из задач воркера."""
+    if not workers:
         return False
     columns = {c.lower() for c in re.findall(r"(?:^|,)\s*(\w+)\s*=", statement["set"])}
     where = statement["where"] or ""
-    prefix = worker_id[: len("automation-") + 8]
-    names_worker = prefix in where or ("?" in where and worker_id in raw)
+    prefixes = {worker[: len("automation-") + 8] for worker in workers}
+    names_worker = any(prefix in where for prefix in prefixes) or (
+        "?" in where and any(worker in raw for worker in workers)
+    )
     return "enabled" in columns and columns <= TOGGLE_COLUMNS and names_worker
 
 
 def write_scheduler(call: Call) -> str | None:
-    worker_id = call.policy.zcode_worker_id
-    reason = f"запись в базу планировщика ZCode разрешена только как включение или пауза {worker_id or 'воркера'}"
+    workers = worker_ids(call.policy)
+    reason = (
+        "запись в базу планировщика ZCode разрешена только как включение или пауза"
+        f" {', '.join(workers) or 'воркера'}"
+    )
     if writes_into(call, SCHEDULER_FILES):
         return reason
     raw = re.sub(r'"\s+"', " ", call.raw)  # склейка соседних строк Python: "..." "WHERE ..."
     if not (SCHEDULER_MARK.search(raw) and SQLITE_CLIENT_MARK.search(raw)):
         return None
-    others = set(AUTOMATION_ID.findall(raw)) - {worker_id}
-    rest = SCHEDULER_UPDATE.sub(lambda m: "" if is_worker_toggle(m, raw, worker_id) else m[0], raw)
+    others = set(AUTOMATION_ID.findall(raw)) - set(workers)
+    rest = SCHEDULER_UPDATE.sub(lambda m: "" if is_worker_toggle(m, raw, workers) else m[0], raw)
     if SQL_WRITE.search(rest) or (others and rest != raw):
         return reason
     return None
@@ -677,11 +689,13 @@ def recursive_rm(call: Call) -> str | None:
 
 
 def pause_hint(policy: Policy) -> str:
-    if not policy.zcode_worker_id:
+    workers = worker_ids(policy)
+    if not workers:
         return "остановку расписания делает владелец"
     return (
-        "автостоп — только пауза: UPDATE automations SET enabled=0, lifecycle_status='paused', updated_at=?"
-        f" WHERE automation_id='{policy.zcode_worker_id}'; удалённую задачу оркестратор не сможет включить"
+        "автостоп — только пауза строки своей задачи из списка"
+        f" ({', '.join(workers)}): UPDATE automations SET enabled=0, lifecycle_status='paused', updated_at=?"
+        " WHERE automation_id='<свой id>'; удалённую задачу оркестратор не сможет включить"
     )
 
 

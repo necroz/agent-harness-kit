@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `cycle claim`, `cycle heartbeat` and `cycle unclaim`: atomic card leases for
+  parallel workers. A lease prevents two agents from taking one card or cards
+  with shared files; `--check` only tests eligibility, exit code 2 means "go to
+  the next card".
+- `[worker] zcode_automation_ids`: several ZCode worker automations. The guard
+  allows pausing and handing over any automation from the list. A single
+  `zcode_automation_id` still works.
+- `cycle accept-chain` refuses to accept a chain while a live worker lease holds
+  any card in it.
+
 ## [0.1.0] - 2026-11-27
 
 First public release.
