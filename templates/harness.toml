@@ -78,6 +78,8 @@ overlap = true
 # длина списка равна числу одновременных агентов.
 # zcode_automation_id = "automation-…"
 # zcode_automation_ids = ["automation-…", "automation-…"]
+# База планировщика ZCode: cycle pause и cycle wake читают и пишут задачи.
+# zcode_scheduler_db = "~/.zcode/v2/tasks-index.sqlite"
 # Своя команда агента вместо умолчания; слово {prompt} заменяется текстом промпта.
 # command = ["opencode", "run", "--standalone", "--auto", "{prompt}"]
 # Предел одного прогона, секунды. Умолчание: 3600.

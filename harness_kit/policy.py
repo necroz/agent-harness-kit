@@ -115,6 +115,7 @@ class Policy:
     schedule_tools: frozenset[str]
     zcode_worker_id: str | None  # автозадача ZCode: включение и пауза разрешены
     zcode_worker_ids: tuple[str, ...] = ()  # все автозадачи воркера; первая — zcode_worker_id
+    zcode_scheduler_db: Path | None = None  # база планировщика ZCode: пауза и пробуждение
     worker_worktree: str = ".worktrees/<ID>"  # каталог рабочего дерева карточки
     overlap_check: bool = True  # cycle start проверяет пересечение файлов
     level: str = DEFAULT_LEVEL  # project.level как в файле
@@ -238,6 +239,7 @@ def from_dict(data: dict[str, Any], root: Path) -> Policy:
     worker, review = data.get("worker", {}), data.get("review", {})
     prefixes = guard.get("secret_env_prefixes", [])
     ids = automation_ids(worker)
+    scheduler = worker.get("zcode_scheduler_db", "~/.zcode/v2/tasks-index.sqlite")
     return Policy(
         root=root,
         name=data.get("project", {}).get("name", root.name),
@@ -254,6 +256,7 @@ def from_dict(data: dict[str, Any], root: Path) -> Policy:
         schedule_tools=frozenset(worker.get("schedule_tools", list(DEFAULT_SCHEDULE_TOOLS))),
         zcode_worker_id=ids[0] if ids else None,
         zcode_worker_ids=ids,
+        zcode_scheduler_db=resolve_path(root, str(scheduler)) if scheduler else None,
         worker_worktree=str(worker.get("worktree", ".worktrees/<ID>")),
         overlap_check=bool(worker.get("overlap", True)),
         level=str(data.get("project", {}).get("level", DEFAULT_LEVEL)),

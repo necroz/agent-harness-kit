@@ -136,6 +136,8 @@ flowchart LR
 | `harness-kit cycle claim TASK-12` | Взять карточку под аренду; код 2 — карточка не подходит, бери следующую. |
 | `harness-kit cycle heartbeat TASK-12` | Продлить аренду на длинном шаге. |
 | `harness-kit cycle unclaim TASK-12` | Снять аренду; `--force` — владелец снимает чужую. |
+| `harness-kit cycle pause` | Поставить автозадачу на паузу: `--session` или `--automation`. |
+| `harness-kit cycle wake --count 2` | Разбудить задачи на паузе; `--session` — свою для эстафеты. |
 | `harness-kit cycle accept-chain TASK-12` | Принять и слить всю цепочку. |
 
 Записи приёмки лежат в git-каталоге и не коммитятся. Свежий клон требует

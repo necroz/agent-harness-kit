@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `zcode_automation_id` still works.
 - `cycle accept-chain` refuses to accept a chain while a live worker lease holds
   any card in it.
+- `cycle pause` and `cycle wake`: event-driven worker runs. A worker pauses its
+  ZCode automation when there is no work; `wake` starts paused automations after
+  an owner action or a handover. `[worker] zcode_scheduler_db` sets the scheduler
+  database path.
 
 ## [0.1.0] - 2026-11-27
 

@@ -139,6 +139,8 @@ The owner board:
 | `harness-kit cycle claim TASK-12` | Take the card under a lease; code 2 — not eligible, take the next one. |
 | `harness-kit cycle heartbeat TASK-12` | Extend the lease on a long step. |
 | `harness-kit cycle unclaim TASK-12` | Drop the lease; `--force` lets the owner drop a foreign one. |
+| `harness-kit cycle pause` | Pause the worker automation: `--session` or `--automation`. |
+| `harness-kit cycle wake --count 2` | Wake paused automations; `--session` wakes your own for the handover. |
 | `harness-kit cycle accept-chain TASK-12` | Accept and merge a whole chain. |
 
 Acceptance records live in the git directory and are not committed. A fresh clone
