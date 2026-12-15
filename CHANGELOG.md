@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resubmission after an auto-rejection now also accepts a commit that changes the
   card's `report.md`: a documentation-only reviewer fix no longer deadlocks the
   resubmit gate (`cycle submit`).
+- Guard: a worker can end its run on a card with an open request — `cycle unclaim`
+  is allowed, and `cd` into the card worktree no longer blocks read-only
+  `cycle status`/`show`. Fixed a guard crash on Bash segments that are pure
+  variable assignments.
 
 ## [0.1.0] - 2026-11-27
 

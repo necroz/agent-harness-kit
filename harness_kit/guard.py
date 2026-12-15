@@ -164,6 +164,8 @@ def drop_prefix(tokens: tuple[str, ...]) -> tuple[str, ...]:
 
 def drop_redirects(tokens: tuple[str, ...]) -> tuple[str, ...]:
     """Без перенаправлений и их целей: cmd 2> /dev/null x → cmd x."""
+    if not tokens:
+        return ()
     out: list[str] = []
     skip = False
     for token, nxt in zip(tokens, (*tokens[1:], ""), strict=True):
@@ -588,6 +590,18 @@ def cycle_records(call: Call) -> str | None:
 READ_ONLY_CYCLE = frozenset({("cycle", "status"), ("cycle", "show")})
 
 
+def _scan_parts(call: Call, permitted: list[Segment]) -> list[str]:
+    """Сегменты для поиска номера карточки: разрешённые не сканируются.
+
+    cd в дерево карточки не трогает карточку: если все остальные сегменты
+    разрешены (чтение, отмена заявки, снятие аренды), cd пропускается.
+    """
+    others = [s for s in call.segments if s not in permitted]
+    non_cd = [s for s in others if s.tokens[:1] != ("cd",)]
+    scanned = others if non_cd else []
+    return [" ".join((str(s.cwd), *s.tokens)) for s in scanned]
+
+
 def held_card(call: Call) -> str | None:
     """Карточку на приёмке (cycle hold) воркер не трогает: номер в команде, её каталоге или пути записи — отказ.
 
@@ -597,8 +611,8 @@ def held_card(call: Call) -> str | None:
         return None
     held = call.policy.held_cards()
     # Чтение не мешает приёмке: cycle status, cycle show и файловые инструменты чтения пропускаются.
-    parts = [" ".join((str(s.cwd), *s.tokens)) for s in call.segments if (kit_args(s) or ())[:2] not in READ_ONLY_CYCLE]
-    text = " ".join([*parts, *(map(str, call.paths) if call.writes_files else ())])
+    permitted = [s for s in call.segments if (kit_args(s) or ())[:2] in READ_ONLY_CYCLE]
+    text = " ".join([*_scan_parts(call, permitted), *(map(str, call.paths) if call.writes_files else ())])
     for card in sorted(held):
         if re.search(rf"(?<![\w-]){re.escape(card)}(?!\w)", text, re.IGNORECASE):
             return f"карточка {card} на приёмке у владельца: возьми другую карточку"
@@ -610,17 +624,26 @@ def _submit_cancel(segment: Segment) -> bool:
     return rest is not None and "submit" in rest and "--cancel" in rest
 
 
+def _unclaim(segment: Segment) -> bool:
+    rest = kit_args(segment)
+    return rest is not None and rest[:2] == ("cycle", "unclaim")
+
+
 def requested_card(call: Call) -> str | None:
-    """Карточку с открытой заявкой воркер не трогает: сторож видит заявку как отметку hold."""
+    """Карточку с открытой заявкой воркер не трогает: сторож видит заявку как отметку hold.
+
+    Завершение запуска разрешено: cycle unclaim освобождает аренду и не трогает
+    заявку; чтение status/show и отмена заявки — как раньше.
+    """
     if not cycle_enabled(call):
         return None
     requests = call.policy.requested_cards()
-    parts = [
-        " ".join((str(s.cwd), *s.tokens))
+    permitted = [
+        s
         for s in call.segments
-        if (kit_args(s) or ())[:2] not in READ_ONLY_CYCLE and not _submit_cancel(s)
+        if (kit_args(s) or ())[:2] in READ_ONLY_CYCLE or _submit_cancel(s) or _unclaim(s)
     ]
-    text = " ".join([*parts, *(map(str, call.paths) if call.writes_files else ())])
+    text = " ".join([*_scan_parts(call, permitted), *(map(str, call.paths) if call.writes_files else ())])
     for card in sorted(requests):
         if re.search(rf"(?<![\w-]){re.escape(card)}(?!\w)", text, re.IGNORECASE):
             return (

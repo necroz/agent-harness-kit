@@ -63,6 +63,47 @@ def test_pending_request_blocks_worker(repo: Path) -> None:
     assert decide(repo, bash(repo, "harness-kit cycle submit TASK-12 --cancel"), worker=True) is None
 
 
+def request_mark(repo: Path) -> None:
+    requests = repo / ".git" / "harness" / "requests"
+    requests.mkdir(parents=True, exist_ok=True)
+    (requests / "TASK-12.json").write_text('{"card": "TASK-12"}', encoding="utf-8")
+
+
+def test_pending_request_allows_unclaim(repo: Path) -> None:
+    request_mark(repo)
+    assert decide(repo, bash(repo, "harness-kit cycle unclaim TASK-12 --session x"), worker=True) is None
+    assert (
+        decide(repo, bash(repo, "cd .worktrees/task-12 && harness-kit cycle unclaim TASK-12 --session x"), worker=True)
+        is None
+    )
+
+
+def test_pending_request_allows_readonly_with_cd(repo: Path) -> None:
+    request_mark(repo)
+    assert decide(repo, bash(repo, "cd .worktrees/task-12 && harness-kit cycle status TASK-12"), worker=True) is None
+    assert decide(repo, bash(repo, "cd .worktrees/task-12 && harness-kit cycle show TASK-12"), worker=True) is None
+
+
+def test_pending_request_blocks_code_with_cd(repo: Path) -> None:
+    request_mark(repo)
+    assert decide(repo, bash(repo, "cd .worktrees/task-12 && git commit -m 'TASK-12: код'"), worker=True) is not None
+    assert decide(repo, bash(repo, "cd .worktrees/task-12 && make test"), worker=True) is not None
+
+
+def test_leading_assignment_does_not_crash(repo: Path) -> None:
+    request_mark(repo)
+    assert guard.drop_redirects(()) == ()
+    assert decide(repo, bash(repo, "out=1; harness-kit cycle status TASK-12"), worker=True) is None
+
+
+def test_held_card_readonly_with_cd(repo: Path) -> None:
+    holds = repo / ".git" / "harness" / "holds"
+    holds.mkdir(parents=True)
+    (holds / "TASK-12.json").write_text('{"card": "TASK-12"}', encoding="utf-8")
+    assert decide(repo, bash(repo, "cd .worktrees/task-12 && harness-kit cycle status TASK-12"), worker=True) is None
+    assert decide(repo, bash(repo, "harness-kit cycle unclaim TASK-12 --session x"), worker=True) is not None
+
+
 def test_nobody_writes_request_records(repo: Path) -> None:
     assert decide(repo, bash(repo, "echo '{}' > .git/harness/requests/TASK-12.json"), worker=False) is not None
 
