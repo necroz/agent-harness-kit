@@ -364,8 +364,9 @@ def _rejection_status(
         review.sha(plan),
     )
     fixed_code = _code_after(repo, rules, base, str(rejection.get("rejected_at", "")))
+    fixed_report = _report_after(repo, _cycle(rules), card, base, str(rejection.get("rejected_at", "")))
     auto = rejection.get("mode") == "auto"
-    if fixed_artifacts or fixed_code:
+    if fixed_artifacts or fixed_code or fixed_report:
         if auto:
             return Stage(
                 f"{card}: {label} — отказ авто-приёмки: {detail}. Правки закоммичены."
@@ -397,6 +398,22 @@ def _code_after(repo: Path, rules: review.Rules, base: str | None, since: str) -
     if done.returncode != 0:
         return False
     return chains.touches_code([f for f in done.stdout.splitlines() if f], rules)
+
+
+def _report_after(repo: Path, cyc: review.Cycle, card: str, base: str | None, since: str) -> bool:
+    """Коммиты отчёта карточки позже момента отказа: документальная правка приёмщика."""
+    if base is None or not since:
+        return False
+    done = subprocess.run(
+        ["git", "-C", str(repo), "log", f"--since={since}", "--name-only", "--format=", f"{base}..HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        return False
+    report = cyc.rel_path(card, "report.md")
+    return any(line == report for line in done.stdout.splitlines() if line)
 
 
 def _review_status(repo: Path, card: str) -> Stage:

@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   queue file before processing requests when it is the only dirty tracked file on
   the main branch. Empty `queue_file` (the default) keeps the previous behavior.
 
+### Fixed
+
+- Resubmission after an auto-rejection now also accepts a commit that changes the
+  card's `report.md`: a documentation-only reviewer fix no longer deadlocks the
+  resubmit gate (`cycle submit`).
+
 ## [0.1.0] - 2026-11-27
 
 First public release.

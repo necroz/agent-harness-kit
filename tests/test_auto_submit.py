@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -45,8 +46,11 @@ SPEC = """# TASK-12 — спека
 """
 
 
-def git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
+def git(repo: Path, *args: str, env: dict[str, str] | None = None) -> str:
+    run_env = {**os.environ, **env} if env else None
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=run_env
+    ).stdout
 
 
 @pytest.fixture
@@ -196,3 +200,83 @@ def test_submit_refuses_when_auto_off(repo: Path) -> None:
     with pytest.raises(SystemExit, match="авто-режим выключен"):
         auto.submit(repo, "TASK-12", rules, pol)
     assert not rg.request_path(repo, "TASK-12").exists()
+
+
+def result_rejection(repo: Path) -> tuple[rg.Rules, policy.Policy]:
+    """Принятая спека, код и запись отказа стадии result после всех коммитов."""
+    artifacts(repo)
+    rules, pol = load(repo)
+    cycle.approve_auto(repo, "TASK-12", rules, verifier=["python3"], evidence="auto/TASK-12/1-design")
+    code(repo)
+    spec, plan = rg.head_artifacts(repo, "TASK-12", rules.cycle)
+    rg.write_record(
+        rg.rejection_path(repo, "TASK-12"),
+        {
+            "card": "TASK-12",
+            "reason": "нет строки «Вне карточки»",
+            "stage": "result",
+            "fixes": ["допишите отчёт"],
+            "attempt": 1,
+            "spec_sha": rg.sha(spec),
+            "plan_sha": rg.sha(plan),
+            # Отказ на секунду позже setup-коммитов: git --since не должен захватить код.
+            "rejected_at": (datetime.now(UTC) + timedelta(seconds=1)).isoformat(timespec="seconds"),
+            "mode": "auto",
+        },
+    )
+    return rules, pol
+
+
+def report(repo: Path, *, future: bool = False) -> None:
+    folder = repo / "docs/cycle/TASK-12"
+    (folder / "report.md").write_text(
+        "# TASK-12 — отчёт\n\nВне карточки: tests/test_statuses.py — обновлены ожидания.\n", encoding="utf-8"
+    )
+    git(repo, "add", "docs/cycle")
+    if future:
+        # Коммит отчёта позже момента отказа: явная дата вместо гонки в пределах секунды.
+        when = (datetime.now(UTC) + timedelta(seconds=2)).isoformat(timespec="seconds")
+        git(repo, "commit", "-q", "-m", "TASK-12: отчёт", env={"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
+    else:
+        git(repo, "commit", "-q", "-m", "TASK-12: отчёт")
+
+
+def test_submit_result_accepts_report_fix_after_rejection(repo: Path) -> None:
+    rules, pol = result_rejection(repo)
+    report(repo, future=True)
+    assert auto.submit(repo, "TASK-12", rules, pol) == "TASK-12: заявка result, попытка 2"
+
+
+def test_submit_result_refuses_without_changes_after_rejection(repo: Path) -> None:
+    rules, pol = result_rejection(repo)
+    with pytest.raises(SystemExit, match="не изменились"):
+        auto.submit(repo, "TASK-12", rules, pol)
+
+
+def test_submit_result_refuses_unrelated_docs_after_rejection(repo: Path) -> None:
+    rules, pol = result_rejection(repo)
+    (repo / "docs" / "notes.md").write_text("посторонняя правка\n", encoding="utf-8")
+    git(repo, "add", "docs/notes.md")
+    git(repo, "commit", "-q", "-m", "docs: заметка")
+    with pytest.raises(SystemExit, match="не изменились"):
+        auto.submit(repo, "TASK-12", rules, pol)
+
+
+def test_submit_result_refuses_report_committed_before_rejection(repo: Path) -> None:
+    rules, pol = result_rejection(repo)
+    report(repo)
+    # Отказ позже коммита отчёта: правка не считается исправлением по отказу.
+    record = rg.read_record(rg.rejection_path(repo, "TASK-12"))
+    assert record is not None
+    record["rejected_at"] = (datetime.now(UTC) + timedelta(seconds=2)).isoformat(timespec="seconds")
+    rg.write_record(rg.rejection_path(repo, "TASK-12"), record)
+    with pytest.raises(SystemExit, match="не изменились"):
+        auto.submit(repo, "TASK-12", rules, pol)
+
+
+def test_status_shows_report_fix_committed(repo: Path) -> None:
+    rules, pol = result_rejection(repo)
+    report(repo, future=True)
+    line = cycle.status(repo, "TASK-12", rules, pol)
+    assert "Правки закоммичены" in line
+    assert "cycle submit TASK-12" in line

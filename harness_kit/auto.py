@@ -93,6 +93,7 @@ def submit(repo: Path, card: str, rules: review.Rules, pol: policy.Policy, *, ca
                 review.sha(plan),
             )
             changed = changed or cycle._code_after(repo, rules, base, str(rejection.get("rejected_at", "")))
+            changed = changed or cycle._report_after(repo, cyc, card, base, str(rejection.get("rejected_at", "")))
             if not changed:
                 raw_fixes = rejection.get("fixes", [])
                 fixes = "; ".join(str(f) for f in raw_fixes if str(f).strip()) if isinstance(raw_fixes, list) else ""
