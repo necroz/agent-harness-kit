@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from harness_kit import auto, cycle, policy, verify
+from harness_kit import auto, claims, cycle, policy, verify
 from harness_kit import review as rg
 
 CARD = """## TASK-12 — справочник статусов
@@ -244,3 +245,55 @@ def test_late_commit_after_verifier_blocks_merge(repo: Path, tmp_path: Path) -> 
     assert git(repo, "rev-parse", "main").strip() == main_before
     assert rg.request_path(repo, "TASK-12").exists()
     assert not rg.acceptance_path(repo, "TASK-12").exists()
+
+
+def test_result_waits_for_worker_to_leave_tree(repo: Path) -> None:
+    rules, pol = load(repo)
+    card = "TASK-12"
+    assert claims.claim(repo, card, rules, pol, session="worker").code == 0
+    tree = repo / ".worktrees" / card.lower()
+    commit_card(tree, card)
+    cycle.approve_auto(tree, card, rules, verifier=["python3"], evidence="auto/TASK-12/1-design")
+    auto.submit(tree, card, rules, pol)
+    before = git(repo, "rev-parse", "main")
+    request = rg.request_path(repo, card)
+    original = request.read_bytes()
+    assert "аренд" in auto.command(repo, rules, pol)
+    assert git(repo, "rev-parse", "main") == before
+    assert request.read_bytes() == original
+    assert tree.is_dir()
+    assert claims.unclaim(tree, card, rules, pol, session="worker").code == claims.SKIP
+    assert claims.unclaim(repo, card, rules, pol, session="worker").code == 0
+    assert claims.claim(repo, card, rules, pol, session="other").code == claims.SKIP
+    assert "результат принят" in auto.command(repo, rules, pol)
+    assert not tree.exists()
+    assert not request.exists()
+
+
+def test_waiting_worker_does_not_consume_auto_limit(repo: Path) -> None:
+    rules, pol = load(repo)
+    assert claims.claim(repo, "TASK-12", rules, pol, session="worker").code == 0
+    tree = repo / ".worktrees" / "task-12"
+    commit_card(tree, "TASK-12")
+    cycle.approve_auto(tree, "TASK-12", rules, verifier=["python3"], evidence="auto/TASK-12/1-design")
+    auto.submit(tree, "TASK-12", rules, pol)
+    other = add_tree(repo, "TASK-13")
+    commit_card(other, "TASK-13")
+    cycle.approve_auto(other, "TASK-13", rules, verifier=["python3"], evidence="auto/TASK-13/1-design")
+    auto.submit(other, "TASK-13", rules, pol)
+    out = auto.command(repo, rules, pol)
+    assert "TASK-12: ждёт снятия аренды" in out
+    assert "TASK-13: сначала заявка TASK-12" in out
+
+
+def test_expired_lease_does_not_strand_result(repo: Path) -> None:
+    rules, pol = load(repo)
+    card = "TASK-12"
+    old = datetime.now(UTC) - timedelta(minutes=claims.TTL_MINUTES + 1)
+    assert claims.claim(repo, card, rules, pol, session="worker", now=old).code == 0
+    tree = repo / ".worktrees" / card.lower()
+    commit_card(tree, card)
+    cycle.approve_auto(tree, card, rules, verifier=["python3"], evidence="auto/TASK-12/1-design")
+    auto.submit(tree, card, rules, pol)
+    assert "результат принят" in auto.command(repo, rules, pol)
+    assert not tree.exists()

@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A pending request prevents a new lease. Auto-acceptance defers a result while
+  the worker still holds the lease. Release it from the main checkout.
 - Resubmission after an auto-rejection now also accepts a commit that changes the
   card's `report.md`: a documentation-only reviewer fix no longer deadlocks the
   resubmit gate (`cycle submit`).

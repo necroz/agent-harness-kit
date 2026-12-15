@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from harness_kit import board, chains, cycle, gates, policy, questions, review, secrets, verify
+from harness_kit import board, chains, claims, cycle, gates, policy, questions, review, secrets, verify
 
 DESIGN = "design"
 RESULT = "result"
@@ -286,9 +286,17 @@ def _run_locked(
         note = _commit_queue(pol, rules.cycle)
         if note:
             lines.append(note)
-    for index, request in enumerate(ordered):
-        if index >= settings_.max_cards:
+    processed = 0
+    for request in ordered:
+        if processed >= settings_.max_cards:
             break
+        # Пока воркер завершает запуск, его cwd может находиться в удаляемом
+        # дереве. Открытая заявка исключает новую аренду после unclaim.
+        card = request.get("card")
+        if request.get("stage") == RESULT and isinstance(card, str) and claims.has_live_claim(repo, card):
+            lines.append(f"{card}: ждёт снятия аренды воркера, заявка остаётся")
+            continue
+        processed += 1
         lines.append(_process(repo, rules, pol, request, settings_))
     return lines
 

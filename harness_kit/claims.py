@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import json
+import os
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -139,6 +140,13 @@ def live_claims(repo: Path, *, now: datetime | None = None) -> dict[str, Claim]:
         if claim is not None and _fresh(claim, moment):
             found[claim.card] = claim
     return found
+
+
+def has_live_claim(repo: Path, card: str) -> bool:
+    """Снимок под замком, чтобы не принять запись heartbeat за пустую аренду."""
+    with _locked(repo):
+        record = _read(claim_path(repo, card))
+        return record is not None and _fresh(record, _now())
 
 
 def _card_text(repo: Path, card: str, rules: review.Rules, pol: Policy) -> str | None:
@@ -310,6 +318,8 @@ def claim(
         raise SystemExit(f"карточка {card} не найдена ({rules.cards_glob})")
     moment = now or _now()
     with _locked(repo):
+        if review.request_path(repo, card).exists():
+            return Result(SKIP, f"{card}: ждёт авто-проверки")
         live = live_claims(repo, now=moment)
         mine = live.get(card)
         if mine is not None and mine.session != session:
@@ -394,6 +404,8 @@ def unclaim(
     now: datetime | None = None,
 ) -> Result:
     """Снять аренду. force — владелец снимает чужую или протухшую аренду."""
+    if force and os.environ.get("HARNESS_ROLE", "").strip().lower() in {"worker", "verifier"}:
+        return Result(SKIP, "cycle unclaim --force: только владелец")
     card = chains.canonical(repo, card, rules)
     moment = now or _now()
     with _locked(repo):
@@ -406,5 +418,7 @@ def unclaim(
                 raise SystemExit("cycle unclaim: нужен --session, --force или переменная ZCODE_SESSION_ID")
             if record.session != session and _fresh(record, moment):
                 return Result(SKIP, f"{card}: чужая аренда ({record.session})")
+        if record.tree and Path(record.tree).resolve() == repo.resolve() and review.request_path(repo, card).exists():
+            return Result(SKIP, f"{card}: выйдите из дерева карточки и снимите аренду из основного каталога")
         path.unlink(missing_ok=True)
         return Result(TAKEN, f"{card}: аренда снята")

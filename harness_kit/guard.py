@@ -520,7 +520,11 @@ def runs_cycle_admin(segment: Segment) -> bool:
     harness-kit есть cycle и слово из CYCLE_ADMIN, кроме печати и поиска текста.
     """
     rest = kit_args(segment)
-    return rest is not None and "cycle" in rest and any(word in CYCLE_ADMIN for word in rest)
+    return (
+        rest is not None
+        and "cycle" in rest
+        and (any(word in CYCLE_ADMIN for word in rest) or ("unclaim" in rest and "--force" in rest))
+    )
 
 
 def kit_args(segment: Segment) -> tuple[str, ...] | None:
@@ -596,10 +600,13 @@ def _scan_parts(call: Call, permitted: list[Segment]) -> list[str]:
     cd в дерево карточки не трогает карточку: если все остальные сегменты
     разрешены (чтение, отмена заявки, снятие аренды), cd пропускается.
     """
-    others = [s for s in call.segments if s not in permitted]
-    non_cd = [s for s in others if s.tokens[:1] != ("cd",)]
-    scanned = others if non_cd else []
-    return [" ".join((str(s.cwd), *s.tokens)) for s in scanned]
+    others = [s for s in call.segments if s not in permitted or REDIRECTS.intersection(s.tokens)]
+    # Политика может быть загружена из linked worktree. Разрешить выход
+    # в основной каталог отдельной командой и при чтении статуса.
+    only_cd = all(len(s.tokens) == 2 and s.tokens[0] == "cd" and s.tokens[1] not in REDIRECTS for s in others)
+    if only_cd and (permitted or len(others) == 1):
+        return []
+    return [" ".join((str(s.cwd), *s.tokens)) for s in others]
 
 
 def held_card(call: Call) -> str | None:
@@ -626,7 +633,7 @@ def _submit_cancel(segment: Segment) -> bool:
 
 def _unclaim(segment: Segment) -> bool:
     rest = kit_args(segment)
-    return rest is not None and rest[:2] == ("cycle", "unclaim")
+    return rest is not None and rest[:2] == ("cycle", "unclaim") and "--force" not in rest
 
 
 def requested_card(call: Call) -> str | None:
@@ -639,9 +646,7 @@ def requested_card(call: Call) -> str | None:
         return None
     requests = call.policy.requested_cards()
     permitted = [
-        s
-        for s in call.segments
-        if (kit_args(s) or ())[:2] in READ_ONLY_CYCLE or _submit_cancel(s) or _unclaim(s)
+        s for s in call.segments if (kit_args(s) or ())[:2] in READ_ONLY_CYCLE or _submit_cancel(s) or _unclaim(s)
     ]
     text = " ".join([*_scan_parts(call, permitted), *(map(str, call.paths) if call.writes_files else ())])
     for card in sorted(requests):

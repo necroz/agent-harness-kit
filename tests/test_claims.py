@@ -255,3 +255,30 @@ def test_cli_claim_returns_code_for_prompt(repo: Path, monkeypatch) -> None:
     assert cli.main(["cycle", "claim", "TASK-22", "--session", "s2"]) == 2
     assert cli.main(["cycle", "heartbeat", "TASK-12", "--session", "s1"]) == 0
     assert cli.main(["cycle", "unclaim", "TASK-12", "--session", "s1"]) == 0
+
+
+@pytest.mark.parametrize("stage", ["design", "result", "broken"])
+def test_open_request_blocks_claim_but_allows_owner_release(repo: Path, stage: str) -> None:
+    rules, pol = load(repo)
+    card = "TASK-12"
+    assert claims.claim(repo, card, rules, pol, session="s1").code == 0
+    path = rg.request_path(repo, card)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = "{" if stage == "broken" else json.dumps({"card": card, "stage": stage})
+    path.write_text(data, encoding="utf-8")
+    assert claims.claim(repo, card, rules, pol, session="s1").code == claims.SKIP
+    assert claims.unclaim(repo, card, rules, pol, session="s2").code == claims.SKIP
+    assert claims.unclaim(repo, card, rules, pol, session="s1").code == 0
+    for check in (True, False):
+        assert claims.claim(repo, card, rules, pol, session="s2", check=check).code == claims.SKIP
+    assert not claims.live_claims(repo)
+    assert path.read_text(encoding="utf-8") == data
+
+
+@pytest.mark.parametrize("role", ["worker", "verifier"])
+def test_worker_cannot_force_release(repo: Path, role: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    rules, pol = load(repo)
+    assert claims.claim(repo, "TASK-12", rules, pol, session="s1").code == 0
+    monkeypatch.setenv("HARNESS_ROLE", role)
+    assert claims.unclaim(repo, "TASK-12", rules, pol, force=True).code == claims.SKIP
+    assert claims.has_live_claim(repo, "TASK-12")

@@ -93,6 +93,7 @@ def test_pending_request_blocks_code_with_cd(repo: Path) -> None:
 def test_leading_assignment_does_not_crash(repo: Path) -> None:
     request_mark(repo)
     assert guard.drop_redirects(()) == ()
+    assert decide(repo, bash(repo, "out=log; harness-kit cycle auto"), worker=True) is not None
     assert decide(repo, bash(repo, "out=1; harness-kit cycle status TASK-12"), worker=True) is None
 
 
@@ -122,3 +123,37 @@ def test_verifier_reads_only(repo: Path) -> None:
         "cwd": str(repo),
     }
     assert decide(repo, read, worker=False, verifier=True) is None
+
+
+def test_pending_worker_can_read_and_return_to_main(repo: Path) -> None:
+    request_mark(repo)
+    tree = repo / ".worktrees" / "task-12"
+    tree.mkdir(parents=True)
+    for action in ("status", "show"):
+        cmd = f"cd .worktrees/task-12 && harness-kit cycle {action} TASK-12"
+        assert decide(repo, bash(repo, cmd), worker=True) is None
+        assert decide(repo, bash(repo, cmd + " && touch file"), worker=True) is not None
+        assert decide(repo, bash(repo, cmd + " > file"), worker=True) is not None
+    assert decide(repo, bash(tree, f"cd {repo}"), worker=True) is None
+    assert decide(repo, bash(tree, "cd ../.. && harness-kit cycle unclaim TASK-12"), worker=True) is None
+    assert decide(repo, bash(repo, "harness-kit cycle unclaim TASK-12 --force"), worker=True) is not None
+    assert decide(repo, bash(repo, "harness-kit cycle claim TASK-12"), worker=True) is not None
+    assert decide(repo, bash(tree, "touch file"), worker=True) is not None
+
+
+def test_worker_can_finish_after_submit(repo: Path) -> None:
+    cmd = (
+        "cd .worktrees/task-12 && harness-kit cycle submit TASK-12 && cd ../.."
+        " && .venv/bin/python scripts/queue_stage.py TASK-12 'на автоприёмке'"
+    )
+    assert decide(repo, bash(repo, cmd), worker=True) is None
+    request_mark(repo)
+    for step in (
+        'harness-kit cycle unclaim TASK-12 --session "$ZCODE_SESSION_ID"',
+        ".venv/bin/python scripts/worker_slots.py --release",
+        ".venv/bin/python scripts/notes_append.py journal --text-file - --rotate 400 <<'EOF'\nTASK-12\nEOF",
+        ".venv/bin/python scripts/notes_append.py progress --text-file - --rotate 400 <<'EOF'\nTASK-12\nEOF",
+        'harness-kit cycle wake --session "$ZCODE_SESSION_ID"',
+    ):
+        assert decide(repo, bash(repo, step), worker=True) is None
+    assert decide(repo, bash(repo, cmd), worker=True) is not None
