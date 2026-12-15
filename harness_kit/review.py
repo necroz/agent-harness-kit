@@ -97,6 +97,8 @@ class Cycle:
     draft_timeout_s: int
     card_ignore: re.Pattern[str] | None = None  # поля карточки вне хэша приёмки
     auto: bool = False  # авто-приёмка приёмщиком
+    queue_file: str = ""  # файл очереди: контур коммитит его, если он единственный грязный; "" — выключено
+    queue_message: str = "docs: queue (auto)"  # сообщение коммита файла очереди
 
     def path(self, card: str, name: str) -> Path:
         return self.root / safe_name(card) / name
@@ -225,7 +227,13 @@ def cycle_from(pol: Policy) -> Cycle | None:
     auto = cfg.get("auto", False)
     if not isinstance(auto, bool):
         raise SystemExit("cycle.auto: ожидается true или false")
-    return Cycle(root, rel, command, int(cfg.get("draft_timeout_s", 900)), field, auto)
+    queue_file = str(cfg.get("queue_file", ""))
+    if queue_file and (queue_file.startswith("/") or ".." in queue_file.split("/")):
+        raise SystemExit("cycle.queue_file: путь от корня проекта, без «..»")
+    queue_message = str(cfg.get("queue_message", "docs: queue (auto)"))
+    if not queue_message.strip():
+        raise SystemExit("cycle.queue_message: ожидается непустая строка")
+    return Cycle(root, rel, command, int(cfg.get("draft_timeout_s", 900)), field, auto, queue_file, queue_message)
 
 
 def skills_from(pol: Policy) -> Skills:

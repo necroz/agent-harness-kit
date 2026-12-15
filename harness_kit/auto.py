@@ -281,6 +281,10 @@ def _run_locked(
     settings_: review.Verify,
 ) -> list[str]:
     lines: list[str] = []
+    if rules.cycle is not None:
+        note = _commit_queue(pol, rules.cycle)
+        if note:
+            lines.append(note)
     for index, request in enumerate(ordered):
         if index >= settings_.max_cards:
             break
@@ -427,6 +431,45 @@ def _design(
 def _main_ready(pol: policy.Policy) -> bool:
     branch = _git(pol.root, "rev-parse", "--abbrev-ref", "HEAD")
     return branch == pol.main_branch and not _git(pol.root, "status", "--porcelain", "--untracked-files=no")
+
+
+def _commit_queue(pol: policy.Policy, cyc: review.Cycle) -> str:
+    """Коммит файла очереди перед приёмкой: только если он единственный грязный отслеживаемый файл на main."""
+    if not cyc.queue_file:
+        return ""
+    if _git(pol.root, "rev-parse", "--abbrev-ref", "HEAD") != pol.main_branch:
+        return ""
+    status = subprocess.run(
+        ["git", "-C", str(pol.root), "status", "--porcelain", "-z", "--untracked-files=no"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if status.returncode != 0 or not status.stdout:
+        return ""
+    entries = status.stdout.split("\0")
+    foreign = False
+    index = 0
+    while index < len(entries):
+        entry = entries[index]
+        index += 1
+        if not entry:
+            continue
+        if "R" in entry[:2] or "C" in entry[:2]:
+            foreign = True
+            index += 1
+            continue
+        if entry[3:] != cyc.queue_file:
+            foreign = True
+    if foreign:
+        return ""
+    added = _run_git(pol.root, "add", "--", cyc.queue_file)
+    if added.returncode != 0:
+        return f"очередь: git add не удался — {added.stderr.strip()[-200:]}"
+    committed = _run_git(pol.root, "commit", "-m", cyc.queue_message, "--", cyc.queue_file)
+    if committed.returncode != 0:
+        return f"очередь: коммит не удался — {committed.stderr.strip()[-200:]}"
+    return f"очередь: закоммичена {_head(pol.root)[:12]}"
 
 
 def _run_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:

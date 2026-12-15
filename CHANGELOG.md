@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ZCode automation when there is no work; `wake` starts paused automations after
   an owner action or a handover. `[worker] zcode_scheduler_db` sets the scheduler
   database path.
+- `[cycle] queue_file` and `queue_message`: the auto-acceptance loop commits the
+  queue file before processing requests when it is the only dirty tracked file on
+  the main branch. Empty `queue_file` (the default) keeps the previous behavior.
 
 ## [0.1.0] - 2026-11-27
 
