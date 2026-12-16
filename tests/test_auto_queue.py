@@ -391,3 +391,16 @@ def test_auto_stage_cli_filter_and_worker_lock(repo, tmp_path, monkeypatch, caps
             assert locked
             assert "пропущен" in auto.command(repo, rules, pol, stage=stage)
     assert rg.request_path(repo, "TASK-12").exists() and rg.request_path(repo, "TASK-13").exists()
+
+
+def test_submit_releases_lease_and_result_accepts_without_wait(repo, tmp_path):
+    from harness_kit import claims
+
+    script = verifier(tmp_path, verify.RESULT)
+    rules, pol, tree = prepare(repo, tmp_path, ["python3", str(script)])
+    cycle.approve_auto(tree, "TASK-12", rules, verifier=["python3", str(script)], evidence="auto/TASK-12/1-design")
+    claims.claim(repo, "TASK-12", rules, pol, session="s1")
+    out = auto.submit(tree, "TASK-12", rules, pol, session="s1")
+    assert "аренда снята" in out
+    assert not claims.claim_path(repo, "TASK-12").exists()
+    assert "TASK-12: результат принят" in auto.command(repo, rules, pol)

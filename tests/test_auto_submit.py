@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from harness_kit import auto, cli, cycle, policy
+from harness_kit import auto, claims, cli, cycle, policy
 from harness_kit import review as rg
 
 HARNESS = """[project]
@@ -280,3 +280,55 @@ def test_status_shows_report_fix_committed(repo: Path) -> None:
     line = cycle.status(repo, "TASK-12", rules, pol)
     assert "Правки закоммичены" in line
     assert "cycle submit TASK-12" in line
+
+
+def leased(repo: Path, tmp_path: Path, session: str = "s1") -> tuple[rg.Rules, policy.Policy, Path]:
+    """main, дерево карточки со спекой и планом, аренда сессии."""
+    git(repo, "checkout", "-q", "main")
+    tree = tmp_path / "tree-12"
+    git(repo, "worktree", "add", "-q", str(tree), "card/task-12")
+    git(tree, "config", "user.email", "t@t")
+    git(tree, "config", "user.name", "t")
+    artifacts(tree)
+    rules, pol = load(repo)
+    claims.claim(repo, "TASK-12", rules, pol, session=session)
+    return rules, pol, tree
+
+
+def test_submit_releases_own_lease(repo: Path, tmp_path: Path) -> None:
+    rules, pol, tree = leased(repo, tmp_path)
+    out = auto.submit(tree, "TASK-12", rules, pol, session="s1")
+    assert out == "TASK-12: заявка design, попытка 1; аренда снята"
+    assert not claims.claim_path(repo, "TASK-12").exists()
+    assert rg.request_path(repo, "TASK-12").exists()
+
+
+def test_submit_keeps_foreign_lease(repo: Path, tmp_path: Path) -> None:
+    rules, pol, tree = leased(repo, tmp_path, session="other")
+    out = auto.submit(tree, "TASK-12", rules, pol, session="s1")
+    assert out == "TASK-12: заявка design, попытка 1"
+    assert claims.claim_path(repo, "TASK-12").exists()
+
+
+def test_submit_without_session_keeps_lease(repo: Path, tmp_path: Path) -> None:
+    rules, pol, tree = leased(repo, tmp_path)
+    out = auto.submit(tree, "TASK-12", rules, pol)
+    assert out == "TASK-12: заявка design, попытка 1"
+    assert claims.claim_path(repo, "TASK-12").exists()
+
+
+def test_submit_cancel_keeps_lease(repo: Path, tmp_path: Path) -> None:
+    rules, pol, tree = leased(repo, tmp_path)
+    auto.submit(tree, "TASK-12", rules, pol)
+    out = auto.submit(tree, "TASK-12", rules, pol, cancel=True, session="s1")
+    assert out == "TASK-12: заявка снята"
+    assert claims.claim_path(repo, "TASK-12").exists()
+
+
+def test_submit_cli_releases_lease_from_env_session(repo: Path, tmp_path: Path, monkeypatch) -> None:
+    _rules, _pol, tree = leased(repo, tmp_path)
+    monkeypatch.chdir(tree)
+    monkeypatch.setenv("ZCODE_SESSION_ID", "s1")
+    assert cli.main(["cycle", "submit", "TASK-12"]) == 0
+    assert not claims.claim_path(repo, "TASK-12").exists()
+    assert rg.request_path(repo, "TASK-12").exists()

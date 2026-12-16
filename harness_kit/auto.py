@@ -49,8 +49,14 @@ def _canonical(repo: Path, card: str, rules: review.Rules) -> str:
     return chains.card_ids(repo, rules).get(card.casefold(), card)
 
 
-def submit(repo: Path, card: str, rules: review.Rules, pol: policy.Policy, *, cancel: bool = False) -> str:
-    """Заявка воркера: «мой ход закончен, проверяйте». Ничего не принимает."""
+def submit(
+    repo: Path, card: str, rules: review.Rules, pol: policy.Policy, *, cancel: bool = False, session: str = ""
+) -> str:
+    """Заявка воркера: «мой ход закончен, проверяйте». Ничего не принимает.
+
+    Своя аренда снимается сразу: заявка сама блокирует карточку, а приёмка
+    результата не ждёт выхода воркера.
+    """
     cyc = cycle._cycle(rules)
     card = _canonical(repo, card, rules)
     path = review.request_path(repo, card)
@@ -122,7 +128,25 @@ def submit(repo: Path, card: str, rules: review.Rules, pol: policy.Policy, *, ca
         "submitted_at": now(),
     }
     review.write_record(path, record)
-    return f"{card}: заявка {stage}, попытка {attempt}"
+    lease = _release_lease(card, rules, pol, session)
+    return f"{card}: заявка {stage}, попытка {attempt}{lease}"
+
+
+def _release_lease(card: str, rules: review.Rules, pol: policy.Policy, session: str) -> str:
+    """Снять аренду своей сессии; чужую живую не трогать.
+
+    submit запускают и из дерева карточки: unclaim требует основной каталог,
+    поэтому корень берём из общего git-каталога, а не из pol.root.
+    """
+    if not session:
+        return ""
+    common = policy.git_common_dir(pol.root)
+    root = common.parent if common.name == ".git" else pol.root
+    path = claims.claim_path(root, card)
+    if not path.exists():
+        return ""
+    claims.unclaim(root, card, rules, pol, session=session)
+    return "" if path.exists() else "; аренда снята"
 
 
 def settings(rules: review.Rules, pol: policy.Policy) -> review.Verify:

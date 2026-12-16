@@ -211,10 +211,13 @@ cards are read from the main directory.
 - `harness-kit cycle unclaim <ID> [--force]` — drop the lease. `--force` lets the
   owner drop a foreign or stale lease. A lease without a heartbeat lives
   `TTL_MINUTES` (150 minutes).
-  Open requests block both `claim` and `claim --check`. After submitting,
-  change back to the main checkout and run `cycle unclaim <ID>` there.
-  Auto-acceptance defers result requests while their lease is live. Waiting
-  requests do not count toward the per-run limit. Design review can proceed.
+  Open requests block both `claim` and `claim --check`. `cycle submit` drops
+  the worker's own lease right after writing the request, so result acceptance
+  does not wait for the worker to exit; a foreign live lease stays untouched.
+  Without a session the lease stays — drop it with `cycle unclaim <ID>` from
+  the main checkout. Auto-acceptance defers result requests while their lease
+  is live. Waiting requests do not count toward the per-run limit. Design
+  review can proceed.
 - `harness-kit cycle pause [--session S | --automation ID]` — pause the worker
   automation so it does not run while there is no work. The target is a session
   or an id from `[worker] zcode_automation_ids`.
@@ -348,7 +351,8 @@ is not touched. Cancel — `cycle submit <ID> --cancel`, owner close — `cycle 
 
 Commands:
 
-- `harness-kit cycle submit <ID> [--cancel]` — a worker request.
+- `harness-kit cycle submit <ID> [--cancel]` — a worker request. A successful
+  submit also releases the submitting session's lease on the card.
 - `harness-kit cycle auto [<ID>] [--stage design|result] [--dry-run] [--drop <ID>]`
   — the acceptance loop. `--dry-run` prints the plan without writing.
   `--stage` processes only that stage and cannot be combined with `--drop`.

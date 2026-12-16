@@ -206,7 +206,10 @@ CYCLE_ACTIONS = {
     "hold": CycleAction(*SOME, lambda repo, a, r: "\n".join(cycle.hold(repo, a.cards, r, note=a.note))),
     "release": CycleAction(*SOME, lambda repo, a, r: "\n".join(cycle.release(repo, a.cards, r))),
     "submit": CycleAction(
-        *ONE, lambda repo, a, r: auto.submit(repo, a.cards[0], r, project_policy(), cancel=a.cancel)
+        *ONE,
+        lambda repo, a, r: auto.submit(
+            repo, a.cards[0], r, project_policy(), cancel=a.cancel, session=session_of(a)
+        ),
     ),
     "auto": CycleAction(
         lambda n: n <= 1,

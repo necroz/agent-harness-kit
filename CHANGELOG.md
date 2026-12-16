@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `[cycle] queue_file` and `queue_message`: the auto-acceptance loop commits the
   queue file before processing requests when it is the only dirty tracked file on
   the main branch. Empty `queue_file` (the default) keeps the previous behavior.
+- `cycle submit` releases the worker's own lease right after writing the
+  request: result acceptance no longer waits for the worker to exit, and a
+  worker that dies after submit no longer leaks the lease. A foreign live
+  lease and `--cancel` stay untouched.
 - `cycle auto --stage design|result`: separate acceptance lanes. Design and
   result checks run in parallel under a shared worker lock plus per-stage lane
   locks; two runs of one stage never overlap, and a full run stays exclusive.
