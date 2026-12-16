@@ -111,7 +111,7 @@ def run_all(repo: Path, policy: Policy, logs: Path) -> list[str]:
     return failed
 
 
-def run(repo: Path, policy: Policy) -> int:
+def run(repo: Path, policy: Policy, *, fast_only: bool = False) -> int:
     if not policy.allows("gates"):
         print(f"pre-commit: уровень {policy.effective_level}: гейты выключены")
         return 0
@@ -132,16 +132,19 @@ def run(repo: Path, policy: Policy) -> int:
     if found:
         return 1
     cfg = policy.raw.get("gates", {})
+    if fast_only and not staged_files(repo):
+        print("gates --fast: индекс пуст, сначала добавьте изменения через git add")
+        return 1
     if not has_code(repo, cfg.get("code_paths")):
         print("pre-commit: в коммите нет кода — гейты пропущены")
         return 0
     logs = Path(tempfile.mkdtemp(prefix="harness-gates-"))
     failed = [gate_name(g) for g in cfg.get("fast", []) if not run_gate(g, repo, logs)]
-    if not failed:
+    if not failed and not fast_only:
         failed = [gate_name(g) for g in cfg.get("slow", []) if not run_gate(g, repo, logs)]
     if failed:
         print(f"pre-commit: коммит отклонён — упали гейты: {', '.join(failed)}. Логи: {logs}")
         return 1
     shutil.rmtree(logs)
-    print("pre-commit: все гейты зелёные")
+    print("gates: быстрые проверки прошли, медленные не запускались" if fast_only else "pre-commit: все гейты зелёные")
     return 0

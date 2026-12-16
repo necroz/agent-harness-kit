@@ -470,3 +470,26 @@ def test_verify_checks_warns_same_command(tmp_path):
     )
     checks = install.verify_checks(pol)
     assert (None, "verify.command совпадает с worker.command: задайте другую модель") in checks
+
+
+def test_fast_preview_does_not_change_commit_or_branch_gates(tmp_path, monkeypatch, capsys):
+    fast = [[PY, "-c", "open('ran', 'w').close()"]]
+    repo = make_repo(tmp_path / "r", gates_toml(fast, [[PY, "-c", "exit(1)"]]))
+    monkeypatch.chdir(repo)
+    assert cli.main(["gates", "--fast"]) == 1
+    stage(repo, "src/a.py")
+    assert cli.main(["gates", "--fast"]) == 0
+    assert (repo / "ran").exists()
+    assert "медленные не запускались" in capsys.readouterr().out
+    assert cli.main(["gates"]) == 1
+    assert gates.run_all(repo, policy.load(repo / "harness.toml"), tmp_path / "logs")
+
+
+def test_fast_preview_blocks_failures_and_secrets(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path / "r", gates_toml([[PY, "-c", "exit(1)"]], []))
+    monkeypatch.chdir(repo)
+    stage(repo, "src/a.py")
+    assert cli.main(["gates", "--fast"]) == 1
+    stage(repo, "docs/key.md", "-----BEGIN RSA PRIVATE KEY-----\n")
+    git(repo, "rm", "--cached", "src/a.py")
+    assert cli.main(["gates", "--fast"]) == 1

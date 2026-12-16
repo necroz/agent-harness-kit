@@ -121,8 +121,8 @@ def review_command(args: argparse.Namespace) -> int:
     return 0
 
 
-def gates_command(_args: argparse.Namespace) -> int:
-    return gates.run(project_root(), project_policy())
+def gates_command(args: argparse.Namespace) -> int:
+    return gates.run(project_root(), project_policy(), fast_only=args.fast)
 
 
 def memory_command(args: argparse.Namespace) -> int:
@@ -343,7 +343,9 @@ def parser() -> argparse.ArgumentParser:
     cyc.add_argument("--dry-run", action="store_true")
     cyc.add_argument("--drop", action="store_true")
     cyc.set_defaults(run=cycle_command)
-    sub.add_parser("gates").set_defaults(run=gates_command)
+    gate = sub.add_parser("gates")
+    gate.add_argument("--fast", action="store_true", help="перед ревью: секреты и быстрые проверки")
+    gate.set_defaults(run=gates_command)
     mem = sub.add_parser("memory")
     mem.add_argument("--root", type=Path)
     mem.add_argument("action", choices=("split", "index", "add"))

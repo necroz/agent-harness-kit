@@ -18,6 +18,11 @@ prompts. It works with ZCode, Claude Code, Codex and OpenCode. Only the Python
 | Cycle (`cycle`) | `commit-msg` hook and CLI | Code does not pass without a `spec.md` and `plan.md` approved by the owner. A commit with the `Harness-Stage: code` trailer (last line of the message) skips spec approval but still needs review approval and gates; chains of cards work this way. A code commit must name its card. Draft — `cycle draft`, approval — `cycle approve`, rejection — `cycle reject`. Chain: `cycle start` creates a branch from the dependency base, `cycle chain` shows readiness, `cycle accept-chain` accepts and merges the chain. |
 | Auto-accept (`verify`) | CLI and timer | The worker submits a request with `cycle submit`. A separate process, `cycle auto`, checks the spec, plan and result with an independent verifier, writes an approval or rejection, and merges the branch into the main branch. A request blocks the worker like `cycle hold`. |
 
+Before review, stage changes and run `harness-kit gates --fast`. This checks
+secrets and runs the fast group for staged code against the working tree.
+An empty index fails. The pre-commit hook, plain `gates` and final acceptance
+still run both groups for code.
+
 ## How it works
 
 ```
