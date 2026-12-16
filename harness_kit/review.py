@@ -410,7 +410,10 @@ def card_text(repo: Path, card: str, rules: Rules) -> str | None:
     start = re.escape(rules.card_start) + re.escape(card) + r"\b"
     section = re.compile(rf"^{start}.*?(?=^#{{1,{rules.card_level}}} |\Z)", re.M | re.S)
     for path in sorted(repo.glob(rules.cards_glob)):
-        found = section.search(path.read_text(encoding="utf-8")) if path.is_file() else None
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        if rules.card_start + card not in text:
+            continue
+        found = section.search(text)
         if found:
             return found.group(0)
     return None

@@ -282,3 +282,78 @@ def test_worker_cannot_force_release(repo: Path, role: str, monkeypatch: pytest.
     monkeypatch.setenv("HARNESS_ROLE", role)
     assert claims.unclaim(repo, "TASK-12", rules, pol, force=True).code == claims.SKIP
     assert claims.has_live_claim(repo, "TASK-12")
+
+
+def queue(repo, rows):
+    (repo / "harness.toml").write_text(HARNESS + 'queue_file = "QUEUE.md"\n')
+    (repo / "QUEUE.md").write_text("| Карточка | Этап |\n|---|---|\n" + rows)
+
+
+def test_next_preview_priority_and_claim(repo, monkeypatch, capsys):
+    from harness_kit import cli
+
+    queue(repo, """| TASK-12 | открыта |
+| TASK-21 | в работе |
+
+| TASK-20 — правка | конфликт |
+| TASK-22 | на доработке |
+""")
+    monkeypatch.chdir(repo)
+    cmd = ["cycle", "next", "--session", "worker"]
+    assert cli.main([*cmd, "--check"]) == 0
+    assert "TASK-20" in capsys.readouterr().out
+    assert not claims.live_claims(repo) and not (repo / ".worktrees").exists()
+    assert cli.main(cmd) == 0
+    assert set(claims.live_claims(repo)) == {"TASK-20"}
+    assert (repo / ".worktrees/task-20").is_dir()
+    assert cli.main(cmd) != 0
+    assert cli.main(["cycle", "next", "--session", "other"]) == 0
+    assert set(claims.live_claims(repo)) == {"TASK-20", "TASK-22"}
+
+
+def test_next_skips_unavailable_and_reports_merged(repo):
+    queue(repo, """| TASK-12 | открыта |
+| TASK-13 | в работе |
+| TASK-20 | на автоприёмке |
+| TASK-21 | вопросы владельцу |
+| TASK-22 | на автоприёмке |
+""")
+    rules, pol = load(repo)
+    for path in (rg.request_path(repo, "TASK-20"), rg.hold_path(repo, "TASK-12")):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    report = repo / "docs/cycle/TASK-22/report.md"
+    report.parent.mkdir(parents=True)
+    report.touch()
+    git(repo, "add", "docs")
+    git(repo, "commit", "-qm", "report")
+    result = claims.claim_next(repo, rules, pol, session="worker")
+    assert result.code == 2 and "TASK-22" in result.text
+    assert not claims.live_claims(repo)
+    rg.request_path(repo, "TASK-20").unlink()
+    result = claims.claim_next(repo, rules, pol, session="worker")
+    assert result.code == 0 and "TASK-20" in result.text
+
+
+@pytest.mark.parametrize("bad", ["| TASK-20 | ошибка |", "| TASK-20 | открыта |", "| x | открыта |", "| TASK-12 |"])
+def test_next_validates_whole_queue_before_claim(repo, bad):
+    queue(repo, "| TASK-20 | открыта |\n" + bad)
+    with pytest.raises(SystemExit, match=r"QUEUE\.md"):
+        claims.claim_next(repo, *load(repo), session="worker")
+    assert not claims.live_claims(repo)
+
+
+def test_next_concurrent_workers_skip_overlapping_files(repo):
+    queue(repo, "| TASK-12 | в работе |\n| TASK-22 | открыта |\n| TASK-20 | открыта |")
+    rules, pol = load(repo)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda s: claims.claim_next(repo, rules, pol, session=s), ["a", "b"]))
+    assert all(r.code == 0 for r in results)
+    assert set(claims.live_claims(repo)) == {"TASK-12", "TASK-20"}
+
+
+def test_next_does_not_infer_merge_from_branch_alone(repo):
+    queue(repo, "| TASK-12 | в работе |")
+    git(repo, "branch", "card/task-12")
+    result = claims.claim_next(repo, *load(repo), session="worker", check=True)
+    assert result.code == 0 and "Влиты" not in result.text

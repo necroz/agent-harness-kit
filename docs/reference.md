@@ -150,6 +150,17 @@ cards are read from the main directory.
   mark does not make a card unready: the row gets the note "owner is accepting",
   and readiness is decided by the stage. So after `hold` the command prints the
   merge command.
+- `harness-kit cycle next [--check] --session NAME` selects the first eligible
+  card from `cycle.queue_file` in the main checkout. This optional command
+  expects a Markdown table with columns `Карточка` (ID first) and `Этап`.
+  It keeps row order within each priority group. The groups are `на доработке`
+  and `конфликт` together, then `в работе`, `на автоприёмке`, then `открыта`.
+  It skips `влита`, `отклонена`, `вопросы владельцу`, `ждёт решения` and
+  `заблокирована`. Unknown stages and duplicate IDs are errors. It reports
+  stale active rows with a report on main and a merged or deleted branch.
+  It never edits the queue. Each attempt uses the same locking and checks
+  as `claim`. Exit 0 means leased (eligible only for `--check`), 2 means
+  exhausted, 1 means an error. Release an existing lease before continuing.
 - `harness-kit cycle claim <ID> [--check]` — take the card under a lease.
   The command atomically checks the lease, file overlap, dependencies and the
   "owner is accepting" hold; for a new card it creates the branch and worktree.

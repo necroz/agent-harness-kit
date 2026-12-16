@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from harness_kit import board, chains, review
+from harness_kit import board, chains, review, worker_queue
 from harness_kit.policy import Policy, git_common_dir
 
 TTL_MINUTES = 150  # аренда без heartbeat столько не живёт
@@ -149,35 +149,25 @@ def has_live_claim(repo: Path, card: str) -> bool:
         return record is not None and _fresh(record, _now())
 
 
-def _card_text(repo: Path, card: str, rules: review.Rules, pol: Policy) -> str | None:
-    tree = board.card_trees(repo, rules, pol).get(card)
-    return review.card_text(tree.path, card, rules) if tree else review.card_text(repo, card, rules)
-
-
-def _files(repo: Path, card: str, rules: review.Rules, pol: Policy) -> set[str]:
-    return set(review.card_files(_card_text(repo, card, rules, pol) or "", rules))
-
-
 def _overlap(
-    repo: Path, card: str, rules: review.Rules, pol: Policy, live: dict[str, Claim]
+    repo: Path, card: str, rules: review.Rules, pol: Policy, live: dict[str, Claim], trees: dict[str, board.Tree]
 ) -> list[str]:
     """Файлы карточки против карточек в работе и живых аренд вне её цепочки."""
     if not pol.overlap_check:
         return []
-    own = _files(repo, card, rules, pol)
+
+    def files_of(name: str) -> set[str]:
+        root = trees[name].path if name in trees else repo
+        return set(review.card_files(review.card_text(root, name, rules) or "", rules))
+
+    own = files_of(card)
     chain = set(chains.acceptance_chain(repo, card, rules, pol))
-    busy: dict[str, set[str]] = {}
-    for other in board.card_trees(repo, rules, pol):
-        if other != card:
-            busy[other] = _files(repo, other, rules, pol)
-    for other in live:
-        if other != card and other not in busy:
-            busy[other] = _files(repo, other, rules, pol)
+    busy = dict.fromkeys([*trees, *live])
     found: list[str] = []
-    for other, files in busy.items():
+    for other in busy:
         if other in chain:
             continue
-        shared = own & files
+        shared = own & files_of(other)
         if shared:
             found.append(f"{other}: {', '.join(sorted(shared))}")
     return found
@@ -295,6 +285,36 @@ def _until(now: datetime) -> str:
     return _iso(now + timedelta(minutes=TTL_MINUTES))
 
 
+def claim_next(
+    repo: Path, rules: review.Rules, pol: Policy, *, session: str, automation: str = "", check: bool = False
+) -> Result:
+    """Выбор из одного снимка очереди. Каждая попытка проходит штатную атомарную аренду."""
+    if not session:
+        raise SystemExit("cycle next: нужна сессия воркера")
+    _main_checkout(repo, pol, "cycle next")
+    cyc = rules.cycle
+    if not cyc or not cyc.queue_file:
+        raise SystemExit("cycle next: задайте cycle.queue_file")
+    rows = worker_queue.candidates(repo / cyc.queue_file, rules)
+    files = set(review.git(repo, "ls-tree", "-r", "--name-only", "-z", pol.main_branch, "--", cyc.rel).split(b"\0"))
+    merged = []
+    pending = []
+    for card, stage in rows:
+        branch = chains.branch_of(card, pol)
+        if cyc.rel_path(card, "report.md").encode() in files and (
+            not chains.branch_exists(repo, branch) or chains.fresh(repo, branch, pol.main_branch)
+        ):
+            merged.append(card)
+        else:
+            pending.append((card, stage))
+    note = f"\nВлиты, обновите очередь: {', '.join(merged)}" if merged else ""
+    for card, stage in pending:
+        result = claim(repo, card, rules, pol, session=session, automation=automation, check=check, from_queue=True)
+        if result.code != SKIP:
+            return Result(result.code, f"{result.text} (этап: {stage}){note}")
+    return Result(SKIP, f"Нет доступных карточек, проверено: {len(pending)}{note}")
+
+
 def claim(
     repo: Path,
     card: str,
@@ -304,6 +324,7 @@ def claim(
     session: str,
     automation: str = "",
     check: bool = False,
+    from_queue: bool = False,
     now: datetime | None = None,
 ) -> Result:
     """Взять карточку под аренду; для новой карточки создать ветку и рабочее дерево.
@@ -321,6 +342,10 @@ def claim(
         if review.request_path(repo, card).exists():
             return Result(SKIP, f"{card}: ждёт авто-проверки")
         live = live_claims(repo, now=moment)
+        if from_queue:
+            for lease in live.values():
+                if lease.session == session:
+                    return Result(1, f"cycle next: у сессии уже есть аренда {lease.card}")
         mine = live.get(card)
         if mine is not None and mine.session != session:
             return Result(SKIP, f"{card}: занята сессией {mine.session} с {mine.heartbeat}")
@@ -330,10 +355,10 @@ def claim(
             return Result(SKIP, f"{card}: на приёмке у владельца")
         if _merged(repo, card, rules, pol):
             return Result(SKIP, f"{card}: уже влита в {pol.main_branch}")
-        overlap = _overlap(repo, card, rules, pol, live)
+        trees = board.card_trees(repo, rules, pol)
+        overlap = _overlap(repo, card, rules, pol, live, trees)
         if overlap:
             return Result(SKIP, f"{card}: файлы пересекаются с карточками в работе: {'; '.join(overlap)}")
-        trees = board.card_trees(repo, rules, pol)
         tree = trees.get(card)
         tree_path = tree.path if tree is not None else None
         branch = chains.branch_of(card, pol)

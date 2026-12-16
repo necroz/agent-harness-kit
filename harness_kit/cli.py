@@ -209,7 +209,7 @@ CYCLE_ACTIONS = {
 }
 
 
-CLAIM_ACTIONS = ("claim", "heartbeat", "unclaim")
+CLAIM_ACTIONS = ("next", "claim", "heartbeat", "unclaim")
 SCHEDULE_ACTIONS = ("pause", "wake")
 SESSION_ENV = ("ZCODE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "HARNESS_SESSION_ID")
 
@@ -223,6 +223,14 @@ def session_of(args: argparse.Namespace) -> str:
 
 def claim_command(args: argparse.Namespace, rules: review.Rules, repo: Path) -> int:
     """claim, heartbeat и unclaim: код 0 — взял, 2 — не подходит, переходи к следующей."""
+    if args.action == "next":
+        if args.cards or args.dry_run or args.force:
+            raise SystemExit("cycle next: укажите сессию без номера карточки, для просмотра используйте --check")
+        result = claims.claim_next(
+            repo, rules, project_policy(), session=session_of(args), automation=args.automation, check=args.check
+        )
+        print(result.text)
+        return result.code
     if len(args.cards) != 1:
         print(f"cycle {args.action}: нужна одна карточка", file=sys.stderr)
         return 2
@@ -261,7 +269,7 @@ def schedule_command(args: argparse.Namespace) -> int:
 def cycle_command(args: argparse.Namespace) -> int:
     rules, repo = project_rules()
     if level_refused(rules, "cycle", "цикл выключен"):
-        return 2
+        return 1 if args.action == "next" else 2
     if args.action in CLAIM_ACTIONS:
         return claim_command(args, rules, repo)
     if args.action in SCHEDULE_ACTIONS:
@@ -334,7 +342,7 @@ def parser() -> argparse.ArgumentParser:
     cyc.add_argument("action", choices=tuple(CYCLE_ACTIONS) + CLAIM_ACTIONS + SCHEDULE_ACTIONS)
     cyc.add_argument("cards", nargs="*")
     cyc.add_argument("--force", action="store_true")
-    cyc.add_argument("--check", action="store_true", help="claim: только проверить, ничего не менять")
+    cyc.add_argument("--check", action="store_true", help="claim и next: только проверить, ничего не менять")
     cyc.add_argument("--session", default="", help="сессия воркера; по умолчанию ZCODE_SESSION_ID")
     cyc.add_argument("--automation", default="", help="id автозадачи воркера: аренда, пауза, пробуждение")
     cyc.add_argument("--count", type=positive_int, default=None, help="wake: сколько задач разбудить")
