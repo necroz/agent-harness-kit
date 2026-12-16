@@ -24,6 +24,10 @@ DESIGN = "design"
 RESULT = "result"
 
 
+class Wait(str):
+    """Мягкое ожидание: заявка остаётся, работы не было, слот max_cards не занимает."""
+
+
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -296,8 +300,12 @@ def _run_locked(
         if request.get("stage") == RESULT and isinstance(card, str) and claims.has_live_claim(repo, card):
             lines.append(f"{card}: ждёт снятия аренды воркера, заявка остаётся")
             continue
-        processed += 1
-        lines.append(_process(repo, rules, pol, request, settings_))
+        line = _process(repo, rules, pol, request, settings_)
+        lines.append(line)
+        # Ожидание (грязный main, неготовая цепочка, hold) не тратит слот:
+        # иначе первая ожидающая карточка держит весь контур, пока ждёт.
+        if not isinstance(line, Wait):
+            processed += 1
     return lines
 
 
@@ -335,7 +343,7 @@ def _process(
     tree = board.card_trees(repo, rules, pol).get(card)
     if tree is None:
         _error_note(pol, card, str(request.get("stage") or DESIGN), "нет рабочего дерева — заявка ждёт")
-        return f"{card}: нет рабочего дерева — заявка ждёт"
+        return Wait(f"{card}: нет рабочего дерева — заявка ждёт")
     if _head(tree.path) != request.get("tip"):
         old_stage = str(request.get("stage") or DESIGN)
         cycle.reject_auto(
@@ -350,7 +358,7 @@ def _process(
         _drop(pol, card)
         return f"{card}: заявка устарела, отправьте заново"
     if card.casefold() in {c.casefold() for c in pol.held_cards()}:
-        return f"{card}: на приёмке у владельца — пропуск"
+        return Wait(f"{card}: на приёмке у владельца — пропуск")
     stage = request.get("stage")
     if stage == DESIGN:
         return _design(tree.path, card, rules, pol, request, settings_)
@@ -437,9 +445,39 @@ def _design(
     )
 
 
-def _main_ready(pol: policy.Policy) -> bool:
+def _main_block(pol: policy.Policy) -> str:
+    """Почему main не готов к слиянию: пусто, если готов."""
     branch = _git(pol.root, "rev-parse", "--abbrev-ref", "HEAD")
-    return branch == pol.main_branch and not _git(pol.root, "status", "--porcelain", "--untracked-files=no")
+    if branch != pol.main_branch:
+        where = branch if branch and branch != "HEAD" else "detached HEAD"
+        return f"HEAD на {where}"
+    dirty = subprocess.run(
+        ["git", "-C", str(pol.root), "status", "--porcelain", "-z", "--untracked-files=no"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    entries = (dirty.stdout if dirty.returncode == 0 else "").split("\0")
+    files: list[str] = []
+    index = 0
+    while index < len(entries):
+        entry = entries[index]
+        index += 1
+        if not entry:
+            continue
+        files.append(entry[3:])
+        if "R" in entry[:2] or "C" in entry[:2]:
+            index += 1
+    if not files:
+        return ""
+    shown = ", ".join(files[:5])
+    if len(files) > 5:
+        shown += f" и ещё {len(files) - 5}"
+    return f"грязные файлы: {shown}"
+
+
+def _main_ready(pol: policy.Policy) -> bool:
+    return not _main_block(pol)
 
 
 def _commit_queue(pol: policy.Policy, cyc: review.Cycle) -> str:
@@ -560,13 +598,13 @@ def _result(
         _drop(pol, card)
         return f"{card}: открытый вопрос — ждёт владельца"
     if not _main_ready(pol):
-        return f"{card}: авто: ждёт {pol.main_branch} — заявка остаётся"
+        return Wait(f"{card}: авто: ждёт {pol.main_branch} ({_main_block(pol)}) — заявка остаётся")
     pending = _requests(pol)
     for dep in chains.acceptance_chain(repo, card, rules, pol)[:-1]:
         if chains.branch_exists(repo, chains.branch_of(dep, pol)):
             if dep in pending:
-                return f"{card}: сначала заявка {dep}"
-            return f"{card}: цепочка не готова: {dep}"
+                return Wait(f"{card}: сначала заявка {dep}")
+            return Wait(f"{card}: цепочка не готова: {dep}")
     merged = subprocess.run(
         ["git", "-C", str(repo), "merge", pol.main_branch, "--no-edit"],
         capture_output=True,

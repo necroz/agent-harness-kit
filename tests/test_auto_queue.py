@@ -219,3 +219,109 @@ def test_cycle_queue_keys_rejected(
     )
     with pytest.raises(SystemExit):
         load(repo)
+
+
+def add_card(
+    repo: Path,
+    rules: rg.Rules,
+    pol: policy.Policy,
+    card: str,
+    *,
+    deps: str = "",
+    result: bool = False,
+    command: list[str] | None = None,
+) -> Path:
+    """Вторая карточка: текст в main, дерево со спекой и планом; result — с кодом и приёмкой design."""
+    num = card.split("-")[1]
+    dep_line = f"- Зависимости: {deps}.\n" if deps else ""
+    text = f"## {card} — карточка {num}\n- Файлы: `src/mod{num}.py`, `tests/test_mod{num}.py`\n{dep_line}"
+    tasks = repo / "docs" / "tasks" / "TASKS.md"
+    tasks.write_text(tasks.read_text(encoding="utf-8") + "\n" + text, encoding="utf-8")
+    git(repo, "add", "docs/tasks/TASKS.md")
+    git(repo, "commit", "-q", "-m", f"docs: карточка {card}")
+    tree = repo / ".worktrees" / card.lower()
+    git(repo, "worktree", "add", "-q", "-b", f"card/{card.lower()}", str(tree))
+    git(tree, "config", "user.email", "t@t")
+    git(tree, "config", "user.name", "t")
+    folder = tree / "docs/cycle" / card
+    folder.mkdir(parents=True)
+    (folder / "spec.md").write_text(SPEC.replace("TASK-12", card), encoding="utf-8")
+    (folder / "plan.md").write_text("# план\n", encoding="utf-8")
+    if result:
+        (tree / "src").mkdir()
+        (tree / "tests").mkdir()
+        (tree / "src" / f"mod{num}.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (tree / "tests" / f"test_mod{num}.py").write_text("def test():\n    assert True\n", encoding="utf-8")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-q", "-m", f"{card}: спека, план" + (" и код" if result else ""))
+    if result:
+        cycle.approve_auto(tree, card, rules, verifier=command or [], evidence=f"auto/{card}/1-design")
+    auto.submit(tree, card, rules, pol)
+    return tree
+
+
+def test_wait_main_does_not_consume_card_slot(repo: Path, tmp_path: Path) -> None:
+    """Грязный main держит result-заявку, но design за ней получает ход при max_cards=1."""
+    script = verifier(tmp_path, verify.DESIGN)
+    rules, pol, _tree = submit_result(repo, tmp_path, ["python3", str(script)])
+    add_card(repo, rules, pol, "TASK-13")
+    harness_toml = repo / "harness.toml"
+    harness_toml.write_text(harness_toml.read_text(encoding="utf-8") + "\n# dirty\n", encoding="utf-8")
+    out = auto.command(repo, rules, pol)
+    assert "ждёт main" in out
+    assert "TASK-13: design принят автоматически" in out
+    assert rg.request_path(repo, "TASK-12").exists()
+    assert not rg.request_path(repo, "TASK-13").exists()
+
+
+def test_wait_main_names_dirty_files(repo: Path, tmp_path: Path) -> None:
+    script = verifier(tmp_path, verify.RESULT)
+    rules, pol, _tree = submit_result(repo, tmp_path, ["python3", str(script)])
+    harness_toml = repo / "harness.toml"
+    harness_toml.write_text(harness_toml.read_text(encoding="utf-8") + "\n# dirty\n", encoding="utf-8")
+    out = auto.command(repo, rules, pol)
+    assert "ждёт main" in out
+    assert "harness.toml" in out
+
+
+def test_wait_main_names_branch(repo: Path, tmp_path: Path) -> None:
+    script = verifier(tmp_path, verify.RESULT)
+    rules, pol, _tree = submit_result(repo, tmp_path, ["python3", str(script)])
+    git(repo, "switch", "-q", "-c", "other")
+    out = auto.command(repo, rules, pol)
+    assert "ждёт main" in out
+    assert "other" in out
+
+
+def test_chain_wait_does_not_consume_card_slot(repo: Path, tmp_path: Path) -> None:
+    """Неготовая цепочка не занимает слот: design с той же зависимостью получает ход."""
+    script = verifier(tmp_path, verify.DESIGN)
+    rules, pol, tree = submit_result(repo, tmp_path, ["python3", str(script)])
+    git(repo, "worktree", "remove", str(tree))
+    rg.request_path(repo, "TASK-12").unlink()
+    add_card(repo, rules, pol, "TASK-13", deps="TASK-12", result=True, command=["python3", str(script)])
+    add_card(repo, rules, pol, "TASK-14", deps="TASK-12")
+    out = auto.command(repo, rules, pol)
+    assert "TASK-13: цепочка не готова: TASK-12" in out
+    assert "TASK-14: design принят автоматически" in out
+    assert rg.request_path(repo, "TASK-13").exists()
+
+
+def test_held_card_does_not_consume_card_slot(repo: Path, tmp_path: Path) -> None:
+    script = verifier(tmp_path, verify.DESIGN)
+    rules, pol, _tree = submit_result(repo, tmp_path, ["python3", str(script)])
+    cycle.hold(repo, ["TASK-12"], rules)
+    add_card(repo, rules, pol, "TASK-13")
+    out = auto.command(repo, rules, pol)
+    assert "TASK-12: на приёмке у владельца — пропуск" in out
+    assert "TASK-13: design принят автоматически" in out
+
+
+def test_missing_tree_does_not_consume_card_slot(repo: Path, tmp_path: Path) -> None:
+    script = verifier(tmp_path, verify.DESIGN)
+    rules, pol, tree = submit_result(repo, tmp_path, ["python3", str(script)])
+    git(repo, "worktree", "remove", str(tree))
+    add_card(repo, rules, pol, "TASK-13")
+    out = auto.command(repo, rules, pol)
+    assert "TASK-12: нет рабочего дерева — заявка ждёт" in out
+    assert "TASK-13: design принят автоматически" in out
