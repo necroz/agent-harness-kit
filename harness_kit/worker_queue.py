@@ -15,7 +15,7 @@ def _cells(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip()[1:-1].split("|")]
 
 
-def candidates(path: Path, rules: review.Rules) -> list[tuple[str, str]]:
+def stages(path: Path, rules: review.Rules) -> dict[str, str]:
     """Проверить таблицу целиком, сохранить порядок внутри группы."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -31,7 +31,7 @@ def candidates(path: Path, rules: review.Rules) -> list[tuple[str, str]]:
     start, header = headers[0]
     card_col, stage_col = header.index("Карточка"), header.index("Этап")
     seen: set[str] = set()
-    rows = []
+    rows = {}
     for i, line in enumerate(lines[start + 1 :], start + 2):
         line = line.strip()
         if not line:
@@ -50,10 +50,14 @@ def candidates(path: Path, rules: review.Rules) -> list[tuple[str, str]]:
         if not rules.card_id.fullmatch(card) or card.casefold() in seen:
             raise SystemExit(f"{path}:{i}: неверный или повторный номер карточки {card!r}")
         seen.add(card.casefold())
-        if stage in PRIORITY:
-            rows.append((card, stage))
-        elif stage not in INACTIVE:
+        rows[card] = stage
+        if stage not in PRIORITY and stage not in INACTIVE:
             raise SystemExit(f"{path}:{i}: неизвестный этап {stage!r}")
     if not seen:
         raise SystemExit(f"{path}: таблица без карточек")
-    return sorted(rows, key=lambda row: PRIORITY[row[1]])
+    return rows
+
+
+def candidates(path: Path, rules: review.Rules) -> list[tuple[str, str]]:
+    active = (row for row in stages(path, rules).items() if row[1] in PRIORITY)
+    return sorted(active, key=lambda row: PRIORITY[row[1]])

@@ -744,6 +744,7 @@ def _result_body(
     raw_fixes = (rejection or {}).get("fixes", [])
     previous = "; ".join(str(f) for f in raw_fixes if str(f).strip()) if isinstance(raw_fixes, list) else ""
     return (
+        f"{review.block_rules(repo, [card], rules)}"
         f"## Карточка\n\n{text.strip()}\n\n## Файлы карточки\n\n{files}\n\n"
         f"## Спека\n\n{spec.decode('utf-8', 'replace')}\n\n"
         f"## План\n\n{plan.decode('utf-8', 'replace')}\n\n"
@@ -802,6 +803,7 @@ def _design_body(repo: Path, card: str, rules: review.Rules, text: str, spec: by
     files = "\n".join(f"- {path}" for path in review.card_files(text, rules)) or "- не указаны"
     deps = ", ".join(chains.deps(repo, card, rules)) or "нет"
     return (
+        f"{review.block_rules(repo, [card], rules)}"
         f"## Карточка\n\n{text.strip()}\n\n## Файлы карточки\n\n{files}\n\n"
         f"## Зависимости\n\n{deps}\n\n## Спека\n\n{spec.decode('utf-8', 'replace').strip()}\n\n"
         f"## План\n\n{plan.decode('utf-8', 'replace').strip()}\n"

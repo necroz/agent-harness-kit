@@ -9,6 +9,7 @@ gates.code_paths) гейты не запускает. Гейты проверя�
 from __future__ import annotations
 
 import itertools
+import json
 import os
 import re
 import shutil
@@ -16,10 +17,11 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 from harness_kit import secrets
-from harness_kit.policy import Policy
+from harness_kit.policy import Policy, git_common_dir
 from harness_kit.review import diff_hash, git, staged_files
 
 TAIL = 25
@@ -60,10 +62,13 @@ def gate_name(argv: Sequence[str]) -> str:
     return " ".join(words)
 
 
-def run_gate(argv: Sequence[str], repo: Path, logs: Path) -> bool:
+def run_gate(
+    argv: Sequence[str], repo: Path, logs: Path, checks: list[dict[str, object]] | None = None
+) -> bool:
     name, start = gate_name(argv), time.monotonic()
     safe = re.sub(r"[^\w.-]+", "_", name)
-    log = logs / f"{safe}.log"
+    prefix = f"{len(checks) + 1:02d}-" if checks is not None else ""
+    log = logs / f"{prefix}{safe}.log"
     with log.open("w", encoding="utf-8") as out:
         try:
             code = subprocess.run(
@@ -72,7 +77,10 @@ def run_gate(argv: Sequence[str], repo: Path, logs: Path) -> bool:
         except OSError as exc:
             out.write(f"не запустился: {exc}\n")
             code = 127
-    took = round(time.monotonic() - start)
+    elapsed = time.monotonic() - start
+    if checks is not None:
+        checks.append({"name": name, "log": log.name, "seconds": round(elapsed, 3), "rc": code})
+    took = round(elapsed)
     if code == 0:
         print(f"pre-commit: {name:<14} ok ({took}s)")
         return True
@@ -154,15 +162,34 @@ def run(repo: Path, policy: Policy, *, fast_only: bool = False) -> int:
         return 0
     digest = diff_hash(repo) if strict else None
     logs = Path(tempfile.mkdtemp(prefix="harness-gates-"))
-    failed = [gate_name(g) for g in cfg.get("fast", []) if not run_gate(g, repo, logs)]
+    checks: list[dict[str, object]] | None = [] if policy.raw.get("cycle", {}).get("auto") else None
+    failed = [gate_name(g) for g in cfg.get("fast", []) if not run_gate(g, repo, logs, checks)]
     if not failed and not fast_only:
-        failed = [gate_name(g) for g in cfg.get("slow", []) if not run_gate(g, repo, logs)]
+        failed = [gate_name(g) for g in cfg.get("slow", []) if not run_gate(g, repo, logs, checks)]
     if failed:
         print(f"pre-commit: коммит отклонён — упали гейты: {', '.join(failed)}. Логи: {logs}")
         return 1
     if strict and (digest != diff_hash(repo) or not _complete_index(repo, cfg.get("code_paths"))):
         print(f"gates: индекс или код изменился во время проверок, повторите их. Логи: {logs}")
         return 1
-    shutil.rmtree(logs)
+    if checks:
+        try:
+            finished = datetime.now(UTC)
+            summary = {
+                "finished_at": finished.isoformat(),
+                "branch": git(repo, "branch", "--show-current").decode(errors="replace").strip(),
+                "diff_sha256": digest,
+                "fast_only": fast_only,
+                "checks": checks,
+            }
+            (logs / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+            archive = git_common_dir(repo) / "harness" / "gates"
+            archive.mkdir(parents=True, exist_ok=True)
+            saved = shutil.move(str(logs), archive / f"{finished:%Y%m%dT%H%M%SZ}-{logs.name}")
+            print(f"gates: логи {saved}")
+        except (OSError, subprocess.CalledProcessError) as exc:
+            print(f"gates: ошибка архивирования {exc}, логи {logs}")
+    else:
+        shutil.rmtree(logs)
     print("gates: быстрые проверки прошли, медленные не запускались" if fast_only else "pre-commit: все гейты зелёные")
     return 0

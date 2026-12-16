@@ -526,3 +526,23 @@ def test_docs_commit_still_allowed_but_fast_preview_catches_unstaged_code(tmp_pa
     pol = policy.load(repo / "harness.toml")
     assert gates.run(repo, pol, fast_only=True) == 1
     assert gates.run(repo, pol) == 0
+
+
+def test_auto_gates_preserve_distinct_success_logs_and_timings(tmp_path):
+    cmd = [PY, "-c", "print('unit ok')"]
+    repo = make_repo(tmp_path / "r", gates_toml([cmd], [cmd]) + "[cycle]\nauto = true\n")
+    stage(repo, "src/a.py")
+    pol = policy.load(repo / "harness.toml")
+    for fast in (True, False):
+        assert gates.run(repo, pol, fast_only=fast) == 0
+    reports = list((repo / ".git/harness/gates").glob("*/summary.json"))
+    assert len(reports) == 2
+    for report in reports:
+        data = json.loads(report.read_text())
+        assert data["diff_sha256"] == review.diff_hash(repo)
+        assert data["branch"] == "worker"
+        assert len(data["checks"]) == (1 if data["fast_only"] else 2)
+        for check in data["checks"]:
+            assert check["seconds"] >= 0
+            assert (report.parent / check["log"]).read_text().strip() == "unit ok"
+        assert len(list(report.parent.glob("*.log"))) == len(data["checks"])

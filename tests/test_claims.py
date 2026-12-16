@@ -403,3 +403,73 @@ def test_reconcile_requires_report_and_ancestor(repo):
     git(repo, "worktree", "remove", str(tree))
     git(repo, "branch", "-d", "card/task-12")
     assert claims.reconcile(repo, *load(repo)) == {"TASK-12": "влита"}
+
+
+def test_context_uses_exact_card_worktree_and_rotated_memory(repo, monkeypatch, capsys):
+    from harness_kit import cli
+
+    queue(repo, "| TASK-12 | в работе |")
+    with (repo / "harness.toml").open("a") as out:
+        out.write('[memory]\nroot="notes"\n')
+    tree = add_card(repo, "TASK-12", "src/a.py")
+    path = tree / "docs/tasks/TASKS.md"
+    path.write_text("Общее D-17\n" + CARDS)
+    (tree / "docs/cycle/TASK-12/blocker.md").write_text("## Ответы владельца\n\nНужен вариант Б\n")
+    folder = repo / "notes"
+    folder.mkdir()
+    (folder / "DECISIONS.md").write_text("- [D-17](a.md) — решение\n- [D-170](b.md) — соседнее")
+    (folder / "RUN_JOURNAL.md").write_text("### 2026-01-03 TASK-120\nСвязано с TASK-12\n")
+    (folder / "RUN_JOURNAL.archive.md").write_text("2026-01-02 TASK-12\nНужный шаг\n- 2026-01-03 TASK-13\nЛишнее")
+    (folder / "PROGRESS.md").write_text("### 2026-01-02 TASK-12 старое\n### 2026-01-03 TASK-12 свежее")
+    monkeypatch.chdir(repo)
+    assert cli.main(["cycle", "context", "task-12"]) == 0
+    text = capsys.readouterr().out
+    for part in ["Общее D-17", "Нужный шаг", "свежее", "вариант Б", "a.md", "src/a.py", "в работе"]:
+        assert part in text
+    for part in ["TASK-120", "TASK-13", "Лишнее", "старое", "соседнее"]:
+        assert part not in text
+
+
+def test_common_block_rules_reach_packets_without_changing_card_hash(repo):
+    from harness_kit import auto
+
+    queue(repo, "| TASK-12 | в работе |")
+    rules, _ = load(repo)
+    card = "TASK-12"
+    text = rg.card_text(repo, card, rules)
+    (repo / "docs/tasks/TASKS.md").write_text("Общее D-17\n" + CARDS)
+    assert rg.card_text(repo, card, rules) == text
+    for packet in (
+        rg.write_packet(repo, [card], rules).read_text(),
+        auto._design_body(repo, card, rules, text, b"spec", b"plan"),
+        auto._result_body(repo, card, rules, text, b"spec", b"plan", ""),
+    ):
+        assert packet.count("Общее D-17") == 1
+        assert "TASK-13" not in packet
+
+
+def test_queue_read_cache_sees_edits_replacements_and_new_files(repo, monkeypatch):
+    rules, _ = load(repo)
+    path = repo / "docs/tasks/TASKS.md"
+    original = Path.read_text
+    reads = []
+
+    def read(source, **kwargs):
+        reads.append(source)
+        return original(source, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    with rg.card_cache():
+        assert rg.card_text(repo, "TASK-12", rules)
+        assert rg.card_text(repo, "TASK-20", rules)
+        assert reads == [path]
+        path.write_text(CARDS.replace("a.py", "x.py"))
+        assert "x.py" in rg.card_text(repo, "TASK-12", rules)
+        other = path.with_suffix(".tmp")
+        other.write_text(CARDS.replace("a.py", "y.py"))
+        other.replace(path)
+        assert "y.py" in rg.card_text(repo, "TASK-12", rules)
+        path.with_name("more.md").write_text("## TASK-99 — тест")
+        assert rg.card_text(repo, "TASK-99", rules)
+    assert rg.card_text(repo, "TASK-12", rules)
+    assert reads.count(path) >= 4

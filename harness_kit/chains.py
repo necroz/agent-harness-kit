@@ -17,10 +17,9 @@ def card_ids(repo: Path, rules: review.Rules) -> dict[str, str]:
     """Номера карточек из заголовков: номер без учёта регистра → номер как в карточке."""
     heading = re.compile(rf"^{re.escape(rules.card_start)}({rules.card_id.pattern})", re.MULTILINE)
     found: dict[str, str] = {}
-    for path in sorted(repo.glob(rules.cards_glob)):
-        if path.is_file():
-            for card in heading.findall(path.read_text(encoding="utf-8")):
-                found.setdefault(card.casefold(), card)
+    for _, text in review.card_documents(repo, rules):
+        for card in heading.findall(text):
+            found.setdefault(card.casefold(), card)
     return found
 
 

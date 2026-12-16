@@ -24,6 +24,12 @@ identical new spec and plan files for the current card appear once in the
 body. Their diff entries retain the path, file mode and hash. Modified files
 and reports remain visible in full.
 
+With automatic acceptance enabled, successful fast previews and full
+code checks keep their output and a `summary.json` under the common Git
+directory in `harness/gates/`. The summary records the branch, staged diff
+hash, time, return codes and duration of each check. Local logs can contain
+test output. They have no automatic expiry and are never reused for approval.
+
 Before review, stage changes and run `harness-kit gates --fast`. This checks
 secrets and runs the fast group for staged code against the working tree.
 An empty index fails. Fast preview and code commits with `cycle.auto = true`
@@ -160,6 +166,14 @@ cards are read from the main directory.
   mark does not make a card unready: the row gets the note "owner is accepting",
   and readiness is decided by the stage. So after `hold` the command prints the
   merge command.
+- `harness-kit cycle context <ID>` reads the current card worktree from the
+  main checkout. It shows the queue stage, cycle status, block introduction,
+  card text, owner answers, latest dated entry headed by this ID in each
+  of RUN_JOURNAL and PROGRESS (including rotated archives), and matching
+  links from memory indexes. Long entries include the source line and an
+  excerpt. Projects with a configured queue also include the introduction
+  before the first card in review and acceptance packets. This context does
+  not expand file permissions or change the approved card hash.
 - `harness-kit cycle reconcile` prints a JSON object mapping active card IDs
   to proposed stage changes in the Markdown queue. This is a read-only preview.
   It skips live leases, manual holds and inactive rows. It checks open requests,

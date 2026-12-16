@@ -363,6 +363,7 @@ def reconcile(repo: Path, rules: review.Rules, pol: Policy) -> dict[str, str]:
     return changes
 
 
+@review.card_cache()
 def claim_next(
     repo: Path, rules: review.Rules, pol: Policy, *, session: str, automation: str = "", check: bool = False
 ) -> Result:

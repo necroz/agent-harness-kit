@@ -24,12 +24,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import hashlib
 import json
 import re
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -405,18 +407,68 @@ def clean_paths(repo: Path, rels: Sequence[str]) -> bool:
 # --- Карточки и границы -----------------------------------------------------------
 
 
-def card_text(repo: Path, card: str, rules: Rules) -> str | None:
+_INDEX: ContextVar[dict[Path, tuple[tuple[int, ...], str]] | None] = ContextVar("card_cache", default=None)
+
+
+@contextlib.contextmanager
+def card_cache() -> Iterator[None]:
+    """Повторно использовать тексты только на время одного выбора из очереди."""
+    token = _INDEX.set({})
+    try:
+        yield
+    finally:
+        _INDEX.reset(token)
+
+
+def card_documents(repo: Path, rules: Rules) -> Iterator[tuple[Path, str]]:
+    cache = _INDEX.get()
+    for path in sorted(repo.glob(rules.cards_glob)):
+        if not path.is_file():
+            continue
+        if cache is None:
+            yield path, path.read_text(encoding="utf-8")
+            continue
+        stat = path.stat()
+        key = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+        saved = cache.get(path)
+        if saved is None or saved[0] != key:
+            saved = cache[path] = (key, path.read_text(encoding="utf-8"))
+        yield path, saved[1]
+
+
+def card_source(repo: Path, card: str, rules: Rules) -> tuple[Path, str, str] | None:
     """Раздел карточки: от её заголовка до следующего заголовка того же или старшего уровня в том же файле."""
     start = re.escape(rules.card_start) + re.escape(card) + r"\b"
     section = re.compile(rf"^{start}.*?(?=^#{{1,{rules.card_level}}} |\Z)", re.M | re.S)
-    for path in sorted(repo.glob(rules.cards_glob)):
-        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    for path, text in card_documents(repo, rules):
         if rules.card_start + card not in text:
             continue
         found = section.search(text)
         if found:
-            return found.group(0)
+            return path.relative_to(repo), text, found.group(0)
     return None
+
+
+def card_text(repo: Path, card: str, rules: Rules) -> str | None:
+    source = card_source(repo, card, rules)
+    return source[2] if source else None
+
+
+def block_rules(repo: Path, cards: Sequence[str], rules: Rules) -> str:
+    """Общее вступление блока только для представления, вне хэша и границ карточки."""
+    if not rules.cycle or not rules.cycle.queue_file:
+        return ""
+    first = re.compile(rf"^{re.escape(rules.card_start)}(?:{rules.card_id.pattern})", re.M)
+    blocks = {}
+    for card in cards:
+        source = card_source(repo, card, rules)
+        if source:
+            path, raw, _ = source
+            match = first.search(raw)
+            intro = raw[: match.start()].strip() if match else ""
+            if intro:
+                blocks[path] = f"## Общие правила блока ({path})\n\n{intro}\n\n"
+    return "".join(blocks.values())
 
 
 def card_sha(text: str, rules: Rules) -> str:
@@ -625,6 +677,7 @@ def write_packet(repo: Path, cards: Sequence[str], rules: Rules) -> Path:
         "доказательства — ответ не в пользу диффа. Если пункт не пройден, опиши правку\n"
         f"в fixes. {submit_hint(cards, rules)}\n"
         f"Образец: {schema}\n\n## Вопросы\n\n{questions}\n\n## Карточки\n\n"
+        + block_rules(repo, cards, rules)
         + "\n".join(texts)
         + (f"\n\n{section}" if section else "")
         + "\n## Staged-дифф\n\n```diff\n"
