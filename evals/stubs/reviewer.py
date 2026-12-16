@@ -10,7 +10,9 @@ import sys
 from pathlib import Path
 
 PACKET = re.compile(r"Прочитай файл (.+?) целиком")
-QUESTION = re.compile(r"^(\d+)\. .*\(ожидается: (да|нет)\)\s*$")
+QUESTION = re.compile(r"^(\d+)\. ")
+# Ответы тестового сценария для стандартных пяти вопросов и двух вопросов цикла.
+SCENARIO = ("да", "нет", "да", "да", "нет", "да", "нет")
 FIXES = ["app/statuses.py: добавь модулю докстринг с перечнем статусов"]
 
 
@@ -20,14 +22,12 @@ def die(message: str) -> None:
 
 
 def questions(packet: str) -> list[tuple[int, str]]:
-    """Вопросы раздела «## Вопросы»: (номер, ожидаемый ответ)."""
-    found, inside = [], False
-    for line in packet.splitlines():
-        if line.startswith("## "):
-            inside = line.strip() == "## Вопросы"
-        elif inside and (match := QUESTION.match(line)):
-            found.append((int(match[1]), match[2]))
-    return found
+    """Ответы задаёт фикстура, в пакете проверяем только номера."""
+    section = packet.partition("## Вопросы\n")[2].partition("\n## ")[0]
+    numbers = [int(m[1]) for line in section.splitlines() if (m := QUESTION.match(line))]
+    if len(numbers) not in (5, 7) or numbers != list(range(1, len(numbers) + 1)):
+        die("заглушка ожидает стандартные вопросы ревью или цикла")
+    return list(enumerate(SCENARIO[: len(numbers)], start=1))
 
 
 def opposite(answer: str) -> str:

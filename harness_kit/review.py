@@ -598,12 +598,19 @@ def artifacts_section(repo: Path, cards: Sequence[str], rules: Rules) -> str:
     return "\n".join(lines)
 
 
+def questions_md(items: Sequence[Question]) -> str:
+    """Ключ ответов остаётся у валидатора."""
+    return "\n".join(
+        f"{q.number}. {q.text}" + (" (допустимо «неприменимо»)" if q.not_applicable else "") for q in items
+    )
+
+
 def write_packet(repo: Path, cards: Sequence[str], rules: Rules) -> Path:
     digest = diff_hash(repo)
     texts = [card_text(repo, c, rules) or f"{rules.card_start}{c} — НЕ НАЙДЕНА\n" for c in cards]
-    questions = "\n".join(f"{q.number}. {q.text} (ожидается: {q.expected})" for q in rules.questions)
+    questions = questions_md(rules.questions)
     schema = json.dumps(
-        {"answers": [{"q": 1, "answer": YES, "evidence": "src/app.py:42 — цитата"}], "fixes": []}, ensure_ascii=False
+        {"answers": [{"q": 1, "answer": "", "evidence": "src/app.py:42 — цитата"}], "fixes": []}, ensure_ascii=False
     )
     section = artifacts_section(repo, cards, rules)
     skill = (

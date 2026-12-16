@@ -295,6 +295,7 @@ def test_packet_holds_cards_questions_and_diff(repo: Path) -> None:
     assert path.parent == repo / ".git" / "review"
     assert "#### Карточка TASK-900" in text
     assert all(q.text in text for q in RULES.questions)
+    assert "ожидается:" not in text and '"answer": "да"' not in text
     assert "def secret_marker" in text
     assert rg.diff_hash(repo) in text
 

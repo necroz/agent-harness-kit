@@ -159,3 +159,26 @@ def test_result_waits_dirty_main(repo: Path, tmp_path: Path) -> None:
     out = auto.command(repo, rules, pol)
     assert "ждёт main" in out
     assert rg.request_path(repo, "TASK-12").exists()
+
+
+def test_result_only_folds_identical_new_artifacts(repo: Path, tmp_path: Path) -> None:
+    rules, _, tree = setup(repo, tmp_path, ["python3"])
+    (tree / "docs/cycle/TASK-12/plan.md").write_text("# план")
+    for name in ("TASK-12/report.md", "TASK-13/spec.md"):
+        path = tree / "docs/cycle" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(SPEC)
+    git(tree, "add", "docs")
+    diff = rg.git(tree, "diff", "--binary", "main")
+    spec = SPEC.encode()
+    plan = "# план".encode()
+    artifacts = dict(zip(rules.cycle.rel_paths("TASK-12"), (spec, plan), strict=True))
+    compact = auto._packet_diff(diff, artifacts)
+    assert compact.count(rg.sha(spec).encode()) == 1
+    assert compact.count(rg.sha(plan).encode()) == 1
+    assert compact.count(b"+# TASK-12") == 2
+    assert b"new file mode 100644" in compact and b"+STATUSES" in compact
+    assert auto._packet_diff(diff, {key: data + b" " for key, data in artifacts.items()}) == diff
+    for change in (b"deleted file mode 100644", b"new file mode 100755", b"old mode 100644"):
+        altered = diff.replace(b"new file mode 100644", change)
+        assert auto._packet_diff(altered, artifacts) == altered

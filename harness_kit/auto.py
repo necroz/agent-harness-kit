@@ -655,7 +655,9 @@ def _result(
         repo, "diff", pol.main_branch, "HEAD", "--binary", "--no-color", "--no-ext-diff", "--no-renames"
     )
     body = _result_body(repo, card, rules, text, spec, plan, _gate_summary(gates_dir))
-    packet = verify.write_packet(folder, verify.packet_text(title=card, stage=RESULT, body=body, diff=diff))
+    artifacts = dict(zip(cyc.rel_paths(card), (spec, plan), strict=True))
+    shown = _packet_diff(diff, artifacts)
+    packet = verify.write_packet(folder, verify.packet_text(title=card, stage=RESULT, body=body, diff=shown))
     attempt = verify.run(repo, packet, settings_, rules, RESULT)
     _save_attempt(folder, attempt)
     if attempt.review is None:
@@ -694,6 +696,40 @@ def _result(
     return "\n".join(lines)
 
 
+def _packet_diff(diff: bytes, artifacts: dict[str, bytes]) -> bytes:
+    """Свернуть только точные копии новых спеки и плана в представлении для модели."""
+    by_header = {f"diff --git a/{path} b/{path}".encode(): path for path in artifacts}
+    blocks = re.split(rb"(?m)(?=^diff --git )", diff)
+    for i, block in enumerate(blocks):
+        path = by_header.get(block.partition(b"\n")[0])
+        if path is None:
+            continue
+        data = artifacts[path]
+        if not data or data.decode("utf-8", "replace").encode() != data:
+            continue
+        fields = block.split(b"\n", 6)
+        if len(fields) != 7:
+            continue
+        header, mode, index, old, new, hunk, added = fields
+        lines = data.removesuffix(b"\n").split(b"\n")
+        count = len(lines)
+        expected = b"+" + b"\n+".join(lines) + b"\n"
+        if not data.endswith(b"\n"):
+            expected += b"\\ No newline at end of file\n"
+        span = "1" if count == 1 else f"1,{count}"
+        if (
+            mode == b"new file mode 100644"
+            and re.fullmatch(rb"index 0+\.\.[0-9a-f]+", index)
+            and old == b"--- /dev/null"
+            and new == f"+++ b/{path}".encode()
+            and hunk == f"@@ -0,0 +{span} @@".encode()
+            and added == expected
+        ):
+            note = f"[Текст приведён выше, sha256 {review.sha(data)}]\n".encode()
+            blocks[i] = b"\n".join((header, mode, index, note))
+    return b"".join(blocks)
+
+
 def _result_body(
     repo: Path,
     card: str,
@@ -709,8 +745,8 @@ def _result_body(
     previous = "; ".join(str(f) for f in raw_fixes if str(f).strip()) if isinstance(raw_fixes, list) else ""
     return (
         f"## Карточка\n\n{text.strip()}\n\n## Файлы карточки\n\n{files}\n\n"
-        f"## Спека\n\n{spec.decode('utf-8', 'replace').strip()}\n\n"
-        f"## План\n\n{plan.decode('utf-8', 'replace').strip()}\n\n"
+        f"## Спека\n\n{spec.decode('utf-8', 'replace')}\n\n"
+        f"## План\n\n{plan.decode('utf-8', 'replace')}\n\n"
         f"## Гейты\n\n{summary}\n\n## Прошлые правки\n\n{previous or 'нет'}\n"
     )
 

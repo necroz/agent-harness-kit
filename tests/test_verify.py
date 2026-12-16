@@ -108,3 +108,14 @@ def test_run_timeout_kills_children(tmp_path: Path) -> None:
     assert attempt.review is None and "не ответил" in attempt.error
     time.sleep(2)
     assert not marker.exists()
+
+
+def test_packets_hide_expected_answers_and_mark_optional_questions():
+    for stage in (verify.DESIGN, verify.RESULT):
+        text = verify.packet_text(title="TASK-1", stage=stage, body="").decode()
+        assert "ожидается:" not in text and '"answer": "да"' not in text
+        for item in verify.questions(stage):
+            line = next(line for line in text.splitlines() if line.startswith(f"{item.number}. "))
+            assert ("неприменимо" in line) == item.not_applicable
+            if item.expected == rg.NO:
+                assert " ли " in item.text
