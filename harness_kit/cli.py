@@ -5,6 +5,7 @@ review packet|verdict|run T-1 …      ревью коммита по карто
 review check <файл сообщения>        хук commit-msg
 cycle draft|status T-1               черновик spec.md и plan.md, стадия и следующий шаг ([cycle] в harness.toml)
 cycle start T-1                      ветка и рабочее дерево карточки от базы цепочки
+cycle reconcile                      расхождения этапов очереди с заявками и git (JSON, без записи)
 cycle claim T-1 [--check]            аренда карточки: атомарный выбор воркера, для новой — ветка и дерево
 cycle heartbeat|unclaim T-1          продлить или снять аренду; unclaim --force — владелец снимает чужую
 cycle pause|wake                     пауза и пробуждение автозадач ZCode: событийный запуск воркера
@@ -182,6 +183,11 @@ CYCLE_ACTIONS = {
     "show": CycleAction(*ONE, lambda repo, a, r: board.show(repo, a.cards[0], r, project_policy())),
     "chain": CycleAction(*ONE, lambda repo, a, r: board.chain_view(repo, a.cards[0], r, project_policy())),
     "accept-chain": CycleAction(*ONE, lambda repo, a, r: chainflow.accept(repo, a.cards[0], r, project_policy())),
+    "reconcile": CycleAction(
+        lambda n: n == 0,
+        "номер карточки не нужен",
+        lambda repo, a, r: json.dumps(claims.reconcile(repo, r, project_policy()), ensure_ascii=False),
+    ),
     "queue": CycleAction(
         lambda n: n == 0, "номер карточки не нужен", lambda repo, a, r: board.queue(repo, r, project_policy())
     ),

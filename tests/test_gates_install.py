@@ -493,3 +493,36 @@ def test_fast_preview_blocks_failures_and_secrets(tmp_path, monkeypatch):
     stage(repo, "docs/key.md", "-----BEGIN RSA PRIVATE KEY-----\n")
     git(repo, "rm", "--cached", "src/a.py")
     assert cli.main(["gates", "--fast"]) == 1
+
+
+@pytest.mark.parametrize("fast", [False, True])
+@pytest.mark.parametrize("rel", ["src/a.py", "src/untracked.py"])
+def test_worker_checks_only_complete_code_index(tmp_path, fast, rel):
+    repo = make_repo(tmp_path / "r", gates_toml([], []) + "[cycle]\nauto = true\n")
+    stage(repo, "src/a.py")
+    pol = policy.load(repo / "harness.toml")
+    (repo / rel).write_text("extra = 2\n")
+    assert gates.run(repo, pol, fast_only=fast) == 1
+    git(repo, "add", rel)
+    (repo / "notes.md").write_text("local")
+    assert gates.run(repo, pol, fast_only=fast) == 0
+
+
+@pytest.mark.parametrize("restage", [False, True])
+def test_fast_gate_cannot_silently_change_checked_code(tmp_path, restage):
+    cmd = "open('src/a.py', 'w').write('changed')"
+    if restage:
+        cmd += "; import subprocess; subprocess.check_call(['git', 'add', 'src/a.py'])"
+    repo = make_repo(tmp_path / "r", gates_toml([[PY, "-c", cmd]], []))
+    stage(repo, "src/a.py")
+    assert gates.run(repo, policy.load(repo / "harness.toml"), fast_only=True) == 1
+
+
+def test_docs_commit_still_allowed_but_fast_preview_catches_unstaged_code(tmp_path):
+    repo = make_repo(tmp_path / "r", gates_toml([], []) + "[cycle]\nauto = true\n")
+    stage(repo, "docs/status.md")
+    (repo / "src").mkdir()
+    (repo / "src/new.py").touch()
+    pol = policy.load(repo / "harness.toml")
+    assert gates.run(repo, pol, fast_only=True) == 1
+    assert gates.run(repo, pol) == 0

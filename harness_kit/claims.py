@@ -285,16 +285,13 @@ def _until(now: datetime) -> str:
     return _iso(now + timedelta(minutes=TTL_MINUTES))
 
 
-def claim_next(
-    repo: Path, rules: review.Rules, pol: Policy, *, session: str, automation: str = "", check: bool = False
-) -> Result:
-    """Выбор из одного снимка очереди. Каждая попытка проходит штатную атомарную аренду."""
-    if not session:
-        raise SystemExit("cycle next: нужна сессия воркера")
-    _main_checkout(repo, pol, "cycle next")
+def _queue_snapshot(
+    repo: Path, rules: review.Rules, pol: Policy
+) -> tuple[list[str], list[tuple[str, str]]]:
+    _main_checkout(repo, pol, "cycle next/reconcile")
     cyc = rules.cycle
     if not cyc or not cyc.queue_file:
-        raise SystemExit("cycle next: задайте cycle.queue_file")
+        raise SystemExit("cycle next/reconcile: задайте cycle.queue_file")
     rows = worker_queue.candidates(repo / cyc.queue_file, rules)
     files = set(review.git(repo, "ls-tree", "-r", "--name-only", "-z", pol.main_branch, "--", cyc.rel).split(b"\0"))
     merged = []
@@ -307,7 +304,73 @@ def claim_next(
             merged.append(card)
         else:
             pending.append((card, stage))
-    note = f"\nВлиты, обновите очередь: {', '.join(merged)}" if merged else ""
+    return merged, pending
+
+
+def reconcile(repo: Path, rules: review.Rules, pol: Policy) -> dict[str, str]:
+    """Предложить изменения этапов. Запись под замком остаётся у проекта."""
+    merged, pending = _queue_snapshot(repo, rules, pol)
+    trees = board.card_trees(repo, rules, pol)
+    held = pol.held_cards()
+    requests = pol.requested_cards()
+    with _locked(repo):
+        live = live_claims(repo)
+    changes = {c: "влита" for c in merged if c not in live and c not in held and c not in requests}
+    for card, stage in pending:
+        if card in live:
+            continue
+        if card in held:
+            if held[card].get("by") == "harness-kit":
+                note = str(held[card].get("note", ""))
+                if "попыток" in note:
+                    changes[card] = "заблокирована"
+                elif "нужен ответ владельца" in note:
+                    changes[card] = "вопросы владельцу"
+                else:
+                    changes[card] = "ждёт решения"
+            continue
+        if card in requests:
+            if stage != "на автоприёмке":
+                changes[card] = "на автоприёмке"
+            continue
+        if card not in trees:
+            continue
+        tree = trees[card].path
+        if review.merging(tree):
+            if stage != "конфликт":
+                changes[card] = "конфликт"
+            continue
+        if stage == "конфликт":
+            continue
+        rejection = review.rejection_path(tree, card)
+        if rejection.exists():
+            record = review.read_record(rejection)
+            if record and record.get("mode") == "auto" and record.get("card") == card:
+                conflict = str(record.get("reason", "")).startswith("конфликт с ")
+                target = "конфликт" if conflict else "на доработке"
+                if stage != target:
+                    changes[card] = target
+            continue
+        if stage == "открыта":
+            changes[card] = "в работе"
+        elif stage == "на автоприёмке" and rules.cycle:
+            approval = review.read_record(review.approval_path(tree, card))
+            if approval and approval.get("card") == card:
+                spec, plan = review.head_artifacts(tree, card, rules.cycle)
+                text = review.card_text(tree, card, rules)
+                if text and spec and plan and review.approval_matches(approval, text, spec, plan, rules):
+                    changes[card] = "в работе"
+    return changes
+
+
+def claim_next(
+    repo: Path, rules: review.Rules, pol: Policy, *, session: str, automation: str = "", check: bool = False
+) -> Result:
+    """Выбор из одного снимка очереди. Каждая попытка проходит штатную атомарную аренду."""
+    if not session:
+        raise SystemExit("cycle next: нужна сессия воркера")
+    merged, pending = _queue_snapshot(repo, rules, pol)
+    note = f"\nВлиты по данным git: {', '.join(merged)}" if merged else ""
     for card, stage in pending:
         result = claim(repo, card, rules, pol, session=session, automation=automation, check=check, from_queue=True)
         if result.code != SKIP:

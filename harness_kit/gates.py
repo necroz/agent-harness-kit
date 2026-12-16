@@ -20,7 +20,7 @@ from pathlib import Path
 
 from harness_kit import secrets
 from harness_kit.policy import Policy
-from harness_kit.review import staged_files
+from harness_kit.review import diff_hash, git, staged_files
 
 TAIL = 25
 # Переменные, которые git ставит hook-у и которые привязывают git к этому репозиторию
@@ -97,6 +97,16 @@ def has_code(repo: Path, code_paths: str | None) -> bool:
     return any(pattern.search(f) for f in staged_files(repo))
 
 
+def _complete_index(repo: Path, code_paths: str | None) -> bool:
+    """Изменённые и новые файлы кода должны попасть в проверяемый индекс."""
+    raw = git(repo, "ls-files", "--modified", "--others", "--exclude-standard", "-z")
+    pattern = re.compile(code_paths or ".*")
+    missing = [os.fsdecode(p) for p in raw.split(b"\0") if p and pattern.search(os.fsdecode(p))]
+    if missing:
+        print(f"gates: код вне индекса ({len(missing)}), проверьте git status: {missing[:8]!r}")
+    return not missing
+
+
 def run_all(repo: Path, policy: Policy, logs: Path) -> list[str]:
     """Все гейты на ветке: быстрые, затем медленные. Возвращает имена упавших."""
     cfg = policy.raw.get("gates", {})
@@ -135,15 +145,23 @@ def run(repo: Path, policy: Policy, *, fast_only: bool = False) -> int:
     if fast_only and not staged_files(repo):
         print("gates --fast: индекс пуст, сначала добавьте изменения через git add")
         return 1
-    if not has_code(repo, cfg.get("code_paths")):
+    code = has_code(repo, cfg.get("code_paths"))
+    strict = fast_only or (code and policy.raw.get("cycle", {}).get("auto", False))
+    if strict and not _complete_index(repo, cfg.get("code_paths")):
+        return 1
+    if not code:
         print("pre-commit: в коммите нет кода — гейты пропущены")
         return 0
+    digest = diff_hash(repo) if strict else None
     logs = Path(tempfile.mkdtemp(prefix="harness-gates-"))
     failed = [gate_name(g) for g in cfg.get("fast", []) if not run_gate(g, repo, logs)]
     if not failed and not fast_only:
         failed = [gate_name(g) for g in cfg.get("slow", []) if not run_gate(g, repo, logs)]
     if failed:
         print(f"pre-commit: коммит отклонён — упали гейты: {', '.join(failed)}. Логи: {logs}")
+        return 1
+    if strict and (digest != diff_hash(repo) or not _complete_index(repo, cfg.get("code_paths"))):
+        print(f"gates: индекс или код изменился во время проверок, повторите их. Логи: {logs}")
         return 1
     shutil.rmtree(logs)
     print("gates: быстрые проверки прошли, медленные не запускались" if fast_only else "pre-commit: все гейты зелёные")

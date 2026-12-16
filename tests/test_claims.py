@@ -357,3 +357,49 @@ def test_next_does_not_infer_merge_from_branch_alone(repo):
     git(repo, "branch", "card/task-12")
     result = claims.claim_next(repo, *load(repo), session="worker", check=True)
     assert result.code == 0 and "Влиты" not in result.text
+
+
+def test_reconcile_reads_worktree_outcome_and_protects_owner_stages(repo):
+    queue(repo, "| TASK-12 | на автоприёмке |\n| TASK-20 | вопросы владельцу |")
+    tree = add_card(repo, "TASK-12", "src/a.py")
+    rules, pol = load(repo)
+    cycle.approve_auto(tree, "TASK-12", rules, verifier=[], evidence="ok")
+    rg.write_record(rg.request_path(repo, "TASK-20"), {"card": "TASK-20"})
+    assert claims.reconcile(repo, rules, pol) == {"TASK-12": "в работе"}
+    cycle.reject_auto(tree, "TASK-12", "ошибка", [], "result", 1, rules)
+    assert claims.reconcile(repo, rules, pol) == {"TASK-12": "на доработке"}
+    cycle.reject_auto(tree, "TASK-12", "конфликт с main", [], "result", 2, rules)
+    assert claims.reconcile(repo, rules, pol) == {"TASK-12": "конфликт"}
+    cycle.hold_auto(pol, "TASK-12", "авто: 3 попыток, нужен владелец")
+    assert claims.reconcile(repo, rules, pol) == {"TASK-12": "заблокирована"}
+    cycle.hold_auto(pol, "TASK-12", "авто: нужен ответ владельца")
+    assert claims.reconcile(repo, rules, pol) == {"TASK-12": "вопросы владельцу"}
+    cycle.hold(repo, ["TASK-12"], rules)
+    assert claims.reconcile(repo, rules, pol) == {}
+    assert "на автоприёмке" in (repo / "QUEUE.md").read_text()
+
+
+def test_reconcile_request_and_lease_take_precedence(repo):
+    queue(repo, "| TASK-12 | в работе |")
+    rules, pol = load(repo)
+    assert claims.claim(repo, "TASK-12", rules, pol, session="worker").code == 0
+    rg.write_record(rg.request_path(repo, "TASK-12"), {"card": "TASK-12", "stage": "design"})
+    assert claims.reconcile(repo, rules, pol) == {}
+    claims.unclaim(repo, "TASK-12", rules, pol, session="worker")
+    assert claims.reconcile(repo, rules, pol) == {"TASK-12": "на автоприёмке"}
+
+
+def test_reconcile_requires_report_and_ancestor(repo):
+    queue(repo, "| TASK-12 | на автоприёмке |")
+    tree = add_card(repo, "TASK-12", "src/a.py")
+    report = repo / "docs/cycle/TASK-12/report.md"
+    report.parent.mkdir(parents=True)
+    report.touch()
+    git(repo, "add", "docs")
+    git(repo, "commit", "-qm", "report")
+    assert claims.reconcile(repo, *load(repo)) == {}
+    git(repo, "merge", "--no-edit", "card/task-12")
+    assert claims.reconcile(repo, *load(repo)) == {"TASK-12": "влита"}
+    git(repo, "worktree", "remove", str(tree))
+    git(repo, "branch", "-d", "card/task-12")
+    assert claims.reconcile(repo, *load(repo)) == {"TASK-12": "влита"}

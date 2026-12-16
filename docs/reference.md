@@ -26,7 +26,11 @@ and reports remain visible in full.
 
 Before review, stage changes and run `harness-kit gates --fast`. This checks
 secrets and runs the fast group for staged code against the working tree.
-An empty index fails. The pre-commit hook, plain `gates` and final acceptance
+An empty index fails. Fast preview and code commits with `cycle.auto = true`
+reject unstaged and untracked code matching `gates.code_paths` before and
+after checks. They also reject a change to the staged diff during checks.
+Ignored untracked files stay outside this check. Documentation-only commits
+still skip the command groups. The pre-commit hook, plain `gates` and final acceptance
 still run both groups for code.
 
 ## How it works
@@ -156,6 +160,19 @@ cards are read from the main directory.
   mark does not make a card unready: the row gets the note "owner is accepting",
   and readiness is decided by the stage. So after `hold` the command prints the
   merge command.
+- `harness-kit cycle reconcile` prints a JSON object mapping active card IDs
+  to proposed stage changes in the Markdown queue. This is a read-only preview.
+  It skips live leases, manual holds and inactive rows. It checks open requests,
+  auto holds, rejection records, matching design approvals and merged reports.
+  A missing request alone does not prove acceptance.
+  The optional Linux adapter [queue_timer.py](../examples/queue_timer.py)
+  runs from the main checkout. It requires the project's `scripts/queue_stage.py`
+  locking and atomic update helpers, `.venv/bin/python scripts/worker_slots.py --free`
+  and `~/.local/bin/harness-kit`. Run with `--preview` for a read-only comparison.
+  In normal mode it syncs stages before and after `cycle auto`. An accepted
+  design, a merge, a return or a conflict triggers an availability check.
+  At most two paused workers wake, bounded by free slots. When all slots are
+  occupied the adapter keeps a pending marker for the next timer tick.
 - `harness-kit cycle next [--check] --session NAME` selects the first eligible
   card from `cycle.queue_file` in the main checkout. This optional command
   expects a Markdown table with columns `Карточка` (ID first) and `Этап`.
