@@ -569,27 +569,35 @@ def parse_answer(raw: dict[str, object], question: Question) -> dict[str, object
         raise ValueError(f"на вопрос {question.number} нельзя ответить «неприменимо»")
     if answer not in (YES, NO, NA):
         raise ValueError(f"вопрос {question.number}: ответ «да/нет», получено «{answer}»")
-    if not evidence:
+    if not isinstance(raw.get("evidence"), str) or not evidence:
         raise ValueError(f"вопрос {question.number}: пустой evidence — нужна цитата или файл:строка")
     return {"q": question.number, "answer": answer, "evidence": evidence}
 
 
-def parse_review(text: str, rules: Rules) -> Review:
+def parse_review(text: str, rules: Rules, *, evidence_fixes: bool = False) -> Review:
     """Ответы ревьюера → вердикт. Вердикт выводится из ответов, а не берётся у модели."""
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ValueError(f"ответы — не JSON: {exc.msg}") from exc
-    by_number = {a.get("q"): a for a in data.get("answers", []) if isinstance(a, dict)}
+    items = data.get("answers") if isinstance(data, dict) else None
+    if not isinstance(items, list) or not all(isinstance(a, dict) and type(a.get("q")) is int for a in items):
+        raise ValueError("нужны ответы на вопросы с номерами")
+    by_number = {a["q"]: a for a in items}
     numbers = [q.number for q in rules.questions]
-    if sorted(by_number) != numbers:
+    if len(items) != len(numbers) or sorted(by_number) != numbers:
         raise ValueError(f"нужны ответы на вопросы 1–{len(numbers)}, по одному")
     answers = tuple(parse_answer(by_number[q.number], q) for q in rules.questions)
-    fixes = tuple(str(f).strip() for f in data.get("fixes", []) if str(f).strip())
-    passed = all(a["answer"] in (q.expected, NA) for a, q in zip(answers, rules.questions, strict=True))
-    if not passed and not fixes:
-        raise ValueError("есть непройденные пункты — перечислите правки в fixes")
-    return Review("approve" if passed else "fix", answers, fixes)
+    raw_fixes = data.get("fixes", [])
+    if not isinstance(raw_fixes, list) or not all(isinstance(f, str) for f in raw_fixes):
+        raise ValueError("fixes должен быть списком строк")
+    fixes = tuple(f.strip() for f in raw_fixes if f.strip())
+    failed = [(q, a) for q, a in zip(rules.questions, answers, strict=True) if a["answer"] not in (q.expected, NA)]
+    if failed and not fixes:
+        if not evidence_fixes:
+            raise ValueError("есть непройденные пункты — перечислите правки в fixes")
+        fixes = tuple(f"Пункт {q.number}. {q.text} — {a['evidence']}" for q, a in failed)
+    return Review("fix" if failed else "approve", answers, fixes)
 
 
 def extract_json(text: str) -> str:

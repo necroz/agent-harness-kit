@@ -224,3 +224,21 @@ def test_missing_worktree_writes_error(repo: Path, tmp_path: Path) -> None:
     assert "нет рабочего дерева" in out
     assert rg.request_path(repo, "TASK-12").exists()
     assert list((repo / ".git/harness/auto/TASK-12").glob("*/error.txt"))
+
+
+def test_design_failed_question_without_fixes_returns_to_worker_once(repo, tmp_path):
+    items = [{"q": q.number, "answer": q.expected, "evidence": "spec.md:5"} for q in verify.DESIGN_QUESTIONS]
+    items[2].update(answer="да", evidence="plan.md:7 — лишний src/app.py")
+    marker = tmp_path / "calls"
+    script = tmp_path / "verifier.py"
+    payload = json.dumps({"answers": items, "fixes": []}, ensure_ascii=False)
+    script.write_text(f"open({str(marker)!r},'a').write('x')\nprint({payload!r})\n")
+    rules, pol = setup(repo, tmp_path, ["python3", str(script)])
+    assert "отказ авто-приёмки" in auto.command(repo, rules, pol)
+    assert "заявок нет" in auto.command(repo, rules, pol)
+    assert marker.read_text() == "x"
+    record = rg.read_record(rg.rejection_path(repo, "TASK-12"))
+    assert record["attempt"] == 1 and len(record["fixes"]) == 1
+    assert "plan.md:7 — лишний src/app.py" in record["fixes"][0]
+    assert not rg.approval_path(repo, "TASK-12").exists()
+    assert not rg.hold_path(repo, "TASK-12").exists()

@@ -325,3 +325,69 @@ def test_missing_tree_does_not_consume_card_slot(repo: Path, tmp_path: Path) -> 
     out = auto.command(repo, rules, pol)
     assert "TASK-12: нет рабочего дерева — заявка ждёт" in out
     assert "TASK-13: design принят автоматически" in out
+
+
+def test_design_runs_while_result_gates_block_and_both_are_singletons(repo, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    # Добавление соседней карточки не должно менять пробелы в принятой TASK-12.
+    (repo / "docs/tasks/TASKS.md").write_text(CARD + "## Другие карточки\n")
+    git(repo, "commit", "-qam", "разделитель")
+    script = verifier(tmp_path, verify.RESULT)
+    rules, pol, _ = submit_result(repo, tmp_path, ["python3", str(script)])
+    tree = add_card(repo, rules, pol, "TASK-13")
+    add_card(repo, rules, pol, "TASK-14")
+    entered, finish = Event(), Event()
+    original = verify.run
+
+    def slow_gate(*args):
+        entered.set()
+        assert finish.wait(15)
+        return []
+
+    def check(root, packet, settings, check_rules, stage):
+        if stage == verify.DESIGN:
+            import dataclasses
+
+            assert "пропущен" in auto.command(repo, rules, pol, stage=verify.DESIGN)
+            settings = dataclasses.replace(settings, command=("python3", str(verifier(tmp_path, stage))))
+        return original(root, packet, settings, check_rules, stage)
+
+    monkeypatch.setattr(auto.gates, "run_all", slow_gate)
+    monkeypatch.setattr(verify, "run", check)
+    with ThreadPoolExecutor() as pool:
+        future = pool.submit(auto.command, repo, rules, pol, stage=verify.RESULT)
+        try:
+            assert entered.wait(3), future.result(timeout=1)
+            assert "пропущен" in auto.command(repo, rules, pol, stage=verify.RESULT)
+            assert "пропущен" in auto.command(repo, rules, pol)
+            head = git(repo, "rev-parse", "HEAD")
+            (repo / QUEUE).write_text("# обновление этапов\n")
+            assert "TASK-13: design принят" in auto.command(repo, rules, pol, stage=verify.DESIGN)
+            assert not future.done()
+            assert rg.approval_path(tree, "TASK-13").is_file()
+            assert rg.request_path(repo, "TASK-14").is_file()
+            assert git(repo, "rev-parse", "HEAD") == head
+        finally:
+            finish.set()
+        assert "результат принят" in future.result(timeout=10)
+    assert not rg.request_path(repo, "TASK-12").exists()
+    assert (repo / QUEUE).read_text() == "# обновление этапов\n"
+
+
+def test_auto_stage_cli_filter_and_worker_lock(repo, tmp_path, monkeypatch, capsys):
+    from harness_kit import cli
+
+    script = verifier(tmp_path, verify.DESIGN)
+    rules, pol, _ = submit_result(repo, tmp_path, ["python3", str(script)])
+    add_card(repo, rules, pol, "TASK-13")
+    monkeypatch.chdir(repo)
+    for stage, card, other in [("design", "TASK-13", "TASK-12"), ("result", "TASK-12", "TASK-13")]:
+        assert cli.main(["cycle", "auto", "--stage", stage, "--dry-run"]) == 0
+        out = capsys.readouterr().out
+        assert card in out and other not in out
+        with auto._locked(repo) as locked:
+            assert locked
+            assert "пропущен" in auto.command(repo, rules, pol, stage=stage)
+    assert rg.request_path(repo, "TASK-12").exists() and rg.request_path(repo, "TASK-13").exists()

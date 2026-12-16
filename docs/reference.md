@@ -187,6 +187,9 @@ cards are read from the main directory.
   design, a merge, a return or a conflict triggers an availability check.
   At most two paused workers wake, bounded by free slots. When all slots are
   occupied the adapter keeps a pending marker for the next timer tick.
+  `--stage design|result` passes the stage to `cycle auto`. Two timers, one per
+  stage, run spec checks while result gates are still busy. A shared file lock
+  serializes the queue sync and wake of both timers, not the checks themselves.
 - `harness-kit cycle next [--check] --session NAME` selects the first eligible
   card from `cycle.queue_file` in the main checkout. This optional command
   expects a Markdown table with columns `Карточка` (ID first) and `Этап`.
@@ -319,6 +322,12 @@ The verifier has a clean context and only reads. `max_attempts` counts rejection
 and errors per stage. `max_cards` limits the number of requests per run. `push`
 defaults to `false`.
 
+The verdict comes from the answers, not from the model. Every question needs one
+answer with a non-empty evidence string. When a question fails and `fixes` is
+empty, the loop builds the fixes from the failed questions and their evidence —
+no second verifier call. A missing answer, a duplicate, or an empty evidence is
+still an error.
+
 Order:
 
 1. The worker commits the spec and plan and runs `harness-kit cycle submit <ID>`.
@@ -340,8 +349,9 @@ is not touched. Cancel — `cycle submit <ID> --cancel`, owner close — `cycle 
 Commands:
 
 - `harness-kit cycle submit <ID> [--cancel]` — a worker request.
-- `harness-kit cycle auto [<ID>] [--dry-run] [--drop <ID>]` — the acceptance loop.
-  `--dry-run` prints the plan without writing.
+- `harness-kit cycle auto [<ID>] [--stage design|result] [--dry-run] [--drop <ID>]`
+  — the acceptance loop. `--dry-run` prints the plan without writing.
+  `--stage` processes only that stage and cannot be combined with `--drop`.
 
 The loop runs after `worker run` and from the owner terminal. For ZCode the owner
 sets a systemd timer:
@@ -363,6 +373,14 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 ```
+
+Stages run in separate lanes. A staged run takes a shared lock plus its own lane
+lock (`auto-design.lock`, `auto-result.lock` in the git directory): design and
+result checks run in parallel, two runs of one stage never overlap, and a full
+run without `--stage` stays exclusive with everything, including `worker run`.
+The design lane does not commit the queue file; the result lane and full runs do.
+For a split schedule add a second timer with `--stage design` and a shorter
+interval, and pass `--stage result` to the existing one.
 
 Limits: a separate card branch is required (`<ID>` in `[branches] worker`); `main`
 must be clean and checked out in the main directory; push and answers to questions

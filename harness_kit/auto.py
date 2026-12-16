@@ -216,8 +216,9 @@ def command(
     cards: Sequence[str] = (),
     dry_run: bool = False,
     drop: bool = False,
+    stage: str | None = None,
 ) -> str:
-    return "\n".join(run(repo, rules, pol, cards=cards, dry_run=dry_run, drop=drop))
+    return "\n".join(run(repo, rules, pol, cards=cards, dry_run=dry_run, drop=drop, stage=stage))
 
 
 def run(
@@ -228,9 +229,12 @@ def run(
     cards: Sequence[str] = (),
     dry_run: bool = False,
     drop: bool = False,
+    stage: str | None = None,
 ) -> list[str]:
     if os.environ.get("HARNESS_ROLE", "").strip().lower() in ("worker", "verifier"):
         raise SystemExit("авто-приёмку запускает владелец или кит")
+    if stage not in (None, DESIGN, RESULT) or (stage and drop):
+        raise SystemExit("cycle auto: --stage design|result только для проверок без --drop")
     if drop:
         if len(cards) != 1:
             raise SystemExit("cycle auto --drop: нужен номер карточки")
@@ -242,29 +246,32 @@ def run(
     if rules.cycle is None or not rules.cycle.auto:
         return ["авто-режим выключен"]
     settings_ = settings(rules, pol)
-    found = _requests(pol)
-    if cards:
-        cards = tuple(_canonical(repo, card, rules) for card in cards)
-        found = {card: found[card] for card in cards if card in found}
-        if not found:
-            return [f"{card}: заявки нет" for card in cards]
-    if not found:
-        return ["заявок нет"]
-    ordered = _order(repo, rules, pol, found)
-    if dry_run:
-        checks = {
-            DESIGN: "tip, чистое дерево, spec/plan, вопросы, файлы, приёмщик",
-            RESULT: "приёмка design, цепочка, main, гейты, секреты, приёмщик",
-        }
-        return [
-            f"{request['card']}: {request.get('stage')}, попытка {request.get('attempt', 1)};"
-            f" проверки: {checks.get(str(request.get('stage')), 'неизвестная стадия')}"
-            for request in ordered
-        ]
-    with _locked(pol.root) as locked:
+    # Снимок после захвата замка: предыдущий процесс уже мог закрыть заявку.
+    with contextlib.nullcontext(True) if dry_run else _locked(pol.root, stage) as locked:
         if not locked:
             return ["воркер работает: прогон пропущен"]
-        return _run_locked(repo, rules, pol, ordered, settings_)
+        found = _requests(pol)
+        if stage:
+            found = {c: req for c, req in found.items() if req.get("stage") == stage}
+        if cards:
+            cards = tuple(_canonical(repo, card, rules) for card in cards)
+            found = {card: found[card] for card in cards if card in found}
+            if not found:
+                return [f"{card}: заявки нет" for card in cards]
+        if not found:
+            return ["заявок нет"]
+        ordered = _order(repo, rules, pol, found)
+        if dry_run:
+            checks = {
+                DESIGN: "tip, чистое дерево, spec/plan, вопросы, файлы, приёмщик",
+                RESULT: "приёмка design, цепочка, main, гейты, секреты, приёмщик",
+            }
+            return [
+                f"{request['card']}: {request.get('stage')}, попытка {request.get('attempt', 1)};"
+                f" проверки: {checks.get(str(request.get('stage')), 'неизвестная стадия')}"
+                for request in ordered
+            ]
+        return _run_locked(repo, rules, pol, ordered, settings_, commit_queue=stage != DESIGN)
 
 
 def run_locked(repo: Path, rules: review.Rules, pol: policy.Policy) -> list[str]:
@@ -284,9 +291,11 @@ def _run_locked(
     pol: policy.Policy,
     ordered: list[dict[str, Any]],
     settings_: review.Verify,
+    *,
+    commit_queue: bool = True,
 ) -> list[str]:
     lines: list[str] = []
-    if rules.cycle is not None:
+    if commit_queue and rules.cycle is not None:
         note = _commit_queue(pol, rules.cycle)
         if note:
             lines.append(note)
@@ -310,12 +319,18 @@ def _run_locked(
 
 
 @contextlib.contextmanager
-def _locked(root: Path) -> Iterator[bool]:
+def _locked(root: Path, stage: str | None = None) -> Iterator[bool]:
+    """Общий прогон и worker run эксклюзивны. Два разных этапа могут работать вместе."""
     path = policy.worker_lock_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w") as handle:
+    with contextlib.ExitStack() as stack:
+        shared = stack.enter_context(path.open("a"))
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            mode = fcntl.LOCK_SH if stage else fcntl.LOCK_EX
+            fcntl.flock(shared, mode | fcntl.LOCK_NB)
+            if stage:
+                lane = stack.enter_context(path.with_name(f"auto-{stage}.lock").open("a"))
+                fcntl.flock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             yield False
             return

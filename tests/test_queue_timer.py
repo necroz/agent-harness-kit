@@ -100,3 +100,12 @@ def test_probe_failure_or_empty_queue_never_wakes(project, code):
     else:
         timer.main()
         assert calls[-1][0] == "next"
+
+
+@pytest.mark.parametrize("stage", ["design", "result"])
+def test_timer_selects_stage(project, monkeypatch, stage):
+    state, calls, _ = project
+    state["result"] = None
+    monkeypatch.setattr(sys, "argv", ["timer", "--stage", stage])
+    timer.main()
+    assert calls == [["auto", "--stage", stage]]

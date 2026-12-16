@@ -16,7 +16,7 @@ cycle show T-1 | queue               что сделано по карточке
 cycle chain T-1                      цепочка приёмки карточки: готовность, базы, слияние (только чтение)
 cycle accept-chain T-1               приёмка цепочки: отметки, базы, приёмки, слияние, гейты, удаление
 cycle submit T-1 [--cancel]          заявка воркера на авто-приёмку
-cycle auto [T-1] [--dry-run] [--drop] контур авто-приёмки: проверка, приёмка, слияние
+cycle auto [T-1] [--stage design|result] [--dry-run] [--drop] контур авто-приёмки: проверка, приёмка, слияние
 gates                                хук pre-commit: команды [gates]
 memory split|index|add <вид> [текст] память воркера ([memory] в harness.toml)
 init --agent A [--level L] [--force] [--no-check]   подключить проект: harness.toml по фактам проекта, install, doctor
@@ -212,7 +212,7 @@ CYCLE_ACTIONS = {
         lambda n: n <= 1,
         "нужна одна карточка или ни одной",
         lambda repo, a, r: auto.command(
-            repo, r, project_policy(), cards=a.cards, dry_run=a.dry_run, drop=a.drop
+            repo, r, project_policy(), cards=a.cards, dry_run=a.dry_run, drop=a.drop, stage=a.stage
         ),
     ),
 }
@@ -279,6 +279,8 @@ def cycle_command(args: argparse.Namespace) -> int:
     rules, repo = project_rules()
     if level_refused(rules, "cycle", "цикл выключен"):
         return 1 if args.action == "next" else 2
+    if args.stage and args.action != "auto":
+        raise SystemExit("--stage доступен только для cycle auto")
     if args.action in CLAIM_ACTIONS:
         return claim_command(args, rules, repo)
     if args.action in SCHEDULE_ACTIONS:
@@ -350,6 +352,7 @@ def parser() -> argparse.ArgumentParser:
     cyc = sub.add_parser("cycle")
     cyc.add_argument("action", choices=tuple(CYCLE_ACTIONS) + CLAIM_ACTIONS + SCHEDULE_ACTIONS)
     cyc.add_argument("cards", nargs="*")
+    cyc.add_argument("--stage", choices=("design", "result"), help="auto: только указанный этап")
     cyc.add_argument("--force", action="store_true")
     cyc.add_argument("--check", action="store_true", help="claim и next: только проверить, ничего не менять")
     cyc.add_argument("--session", default="", help="сессия воркера; по умолчанию ZCODE_SESSION_ID")

@@ -134,7 +134,7 @@ def run(repo: Path, packet: Path, settings: review.Verify, rules: review.Rules, 
         )
     try:
         parsed = review.parse_review(
-            review.extract_json(out), dataclasses.replace(rules, questions=questions(stage))
+            review.extract_json(out), dataclasses.replace(rules, questions=questions(stage)), evidence_fixes=True
         )
     except ValueError as exc:
         return Attempt(None, f"ответ приёмщика не принят: {exc}", log, started, finished)

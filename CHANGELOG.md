@@ -25,8 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `[cycle] queue_file` and `queue_message`: the auto-acceptance loop commits the
   queue file before processing requests when it is the only dirty tracked file on
   the main branch. Empty `queue_file` (the default) keeps the previous behavior.
+- `cycle auto --stage design|result`: separate acceptance lanes. Design and
+  result checks run in parallel under a shared worker lock plus per-stage lane
+  locks; two runs of one stage never overlap, and a full run stays exclusive.
+  The design lane does not commit the queue file. `queue_timer.py --stage`
+  passes the stage through, so spec checks no longer wait for result gates.
 
 ### Fixed
+
+- Auto-acceptance no longer rejects a verifier answer that fails questions but
+  leaves `fixes` empty: the loop builds the return from the failed questions and
+  their evidence without a second verifier call. Missing or duplicate answers,
+  non-string evidence and non-string fixes are still errors.
 
 - A pending request prevents a new lease. Auto-acceptance defers a result while
   the worker still holds the lease. Release it from the main checkout.

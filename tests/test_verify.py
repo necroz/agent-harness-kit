@@ -119,3 +119,29 @@ def test_packets_hide_expected_answers_and_mark_optional_questions():
             assert ("неприменимо" in line) == item.not_applicable
             if item.expected == rg.NO:
                 assert " ли " in item.text
+
+
+def test_result_missing_fixes_uses_only_failed_evidence(tmp_path):
+    items = [{"q": q.number, "answer": q.expected, "evidence": f"src/x.py:{q.number}."}
+             for q in verify.RESULT_QUESTIONS]
+    items[0]["answer"] = "нет"
+    items[4]["answer"] = "да"
+    items[6]["answer"] = "неприменимо"
+    packet = verify.write_packet(tmp_path / "auto", b"test")
+
+    def check():
+        payload = json.dumps({"answers": items})
+        path = script(tmp_path, f"print({payload!r})")
+        settings = rg.Verify(("python3", str(path)), 5, 3, 1, False)
+        return verify.run(tmp_path, packet, settings, rules(tmp_path), verify.RESULT).review
+
+    result = check()
+    assert result and result.verdict == "fix" and len(result.fixes) == 2
+    assert "src/x.py:1." in result.fixes[0] and "src/x.py:5." in result.fixes[1]
+    items.append(items[0])
+    assert check() is None
+    items.pop()
+    items[0]["evidence"] = None
+    assert check() is None
+    items.pop()
+    assert check() is None

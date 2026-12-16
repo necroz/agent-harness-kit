@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import runpy
 import subprocess
@@ -62,6 +63,7 @@ def wake(pending: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--preview", action="store_true", help="только показать расхождения")
+    parser.add_argument("--stage", choices=("design", "result"))
     args = parser.parse_args()
     root = Path.cwd()
     folder = Path(output("git", "rev-parse", "--git-common-dir")) / "harness"
@@ -70,10 +72,17 @@ def main() -> None:
         sync(root, pending, preview=True)
         return
     folder.mkdir(exist_ok=True)
-    sync(root, pending)
-    subprocess.run([KIT, "cycle", "auto"], check=True)
-    sync(root, pending)
-    wake(pending)
+    # Общий маркер пробуждения. Саму проверку и длительные гейты под этим замком не держим.
+    lock = folder / "queue-timer.lock"
+    with lock.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        sync(root, pending)
+    selection = ["--stage", args.stage] if args.stage else []
+    subprocess.run([KIT, "cycle", "auto", *selection], check=True)
+    with lock.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        sync(root, pending)
+        wake(pending)
 
 
 if __name__ == "__main__":
