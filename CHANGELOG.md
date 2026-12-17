@@ -68,6 +68,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Waiting requests (no worktree, a hold, a dirty `main` branch or an unfinished
   dependency) no longer consume a `max_cards` slot. The wait message names the
   branch, detached HEAD or dirty files when `main` is not ready.
+- `cycle draft` writes the draft into the card worktree when branches are per
+  card, also when the command runs from the main directory. Before, the draft
+  stayed in the main directory as untracked files and blocked the merge of the
+  card branch.
+- A result request waits before the gates when an untracked file in the main
+  directory would be overwritten by the merge. Before, every timer run spent a
+  full gate pass and reported "main не продвинулся" without a reason, forever.
+  The reason is stored in the request and shown by `cycle status` and
+  `cycle queue`. A fast-forward that still fails names the git error, counts as
+  an attempt and puts the card on hold after `max_attempts`.
 - A pending request prevents a new lease. Auto-acceptance defers a result while
   the worker still holds the lease. Release it from the main checkout.
 - Resubmission after an auto-rejection now also accepts a commit that changes the

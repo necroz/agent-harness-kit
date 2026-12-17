@@ -174,6 +174,40 @@ def test_draft_scaffold_has_no_quality_section_with_only_review(repo: Path) -> N
     assert "Качество кода" not in plan
 
 
+def test_cli_draft_from_main_directory_writes_into_card_tree(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, chain_pol: policy.Policy
+) -> None:
+    """Воркер запустил cycle draft из основного каталога: каркас в корне остался бы
+    неотслеженным и мешал бы слиянию ветки карточки."""
+    tree = repo / ".worktrees" / "task-12"
+    git(repo, "worktree", "add", "-q", "-b", "card/task-12", str(tree))
+    monkeypatch.chdir(repo)
+    assert cli.main(["cycle", "draft", "TASK-12"]) == 0
+    assert (tree / "docs/cycle/TASK-12/spec.md").is_file()
+    assert (tree / "docs/cycle/TASK-12/plan.md").is_file()
+    assert not (repo / "docs/cycle/TASK-12").exists()
+
+
+def test_cli_draft_inside_card_tree_writes_there(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, chain_pol: policy.Policy
+) -> None:
+    """Обычный путь воркера: команда из дерева карточки пишет в него же."""
+    git(repo, "add", "harness.toml")
+    git(repo, "commit", "-q", "-m", "init: branches")
+    tree = repo / ".worktrees" / "task-12"
+    git(repo, "worktree", "add", "-q", "-b", "card/task-12", str(tree))
+    monkeypatch.chdir(tree)
+    assert cli.main(["cycle", "draft", "TASK-12"]) == 0
+    assert (tree / "docs/cycle/TASK-12/spec.md").is_file()
+    assert not (repo / "docs/cycle/TASK-12").exists()
+
+
+def test_draft_without_card_tree_writes_into_repository(repo: Path, rules: rg.Rules, chain_pol: policy.Policy) -> None:
+    """Дерева карточки нет: черновик пишется туда же, что и раньше."""
+    cycle.draft(repo, "TASK-12", rules, pol=chain_pol)
+    assert (repo / "docs/cycle/TASK-12/spec.md").is_file()
+
+
 def test_draft_scaffold_has_no_quality_section_with_empty_skill(repo: Path) -> None:
     (repo / "harness.toml").write_text(HARNESS + '[skills]\nbuild = ""\n', encoding="utf-8")
     rules = rg.rules_from(policy.load(repo / "harness.toml"))

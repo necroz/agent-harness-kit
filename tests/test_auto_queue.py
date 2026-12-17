@@ -293,6 +293,56 @@ def test_wait_main_names_branch(repo: Path, tmp_path: Path) -> None:
     assert "other" in out
 
 
+def test_wait_main_names_untracked_files_that_block_merge(repo: Path, tmp_path: Path) -> None:
+    """Неотслеженный каркас в корне мешает fast-forward: заявка ждёт без гейтов и называет файлы."""
+    script = verifier(tmp_path, verify.RESULT)
+    rules, pol, tree = submit_result(repo, tmp_path, ["python3", str(script)])
+    skeleton = repo / "docs/cycle/TASK-12"
+    skeleton.mkdir(parents=True)
+    (skeleton / "spec.md").write_text("каркас из cycle draft\n", encoding="utf-8")
+    main_before = git(repo, "rev-parse", "main")
+    out = auto.command(repo, rules, pol)
+    assert "ждёт main" in out
+    assert "docs/cycle/TASK-12/spec.md" in out
+    assert git(repo, "rev-parse", "main") == main_before
+    assert rg.request_path(repo, "TASK-12").exists()
+    assert not list((pol.auto_dir / "TASK-12").glob("*-result"))  # до гейтов и приёмщика дело не дошло
+    assert "docs/cycle/TASK-12/spec.md" in cycle.status(tree, "TASK-12", rules, pol)
+    (skeleton / "spec.md").unlink()
+    assert "результат принят" in auto.command(repo, rules, pol)
+
+
+def test_failed_fast_forward_names_git_error(repo: Path, tmp_path: Path) -> None:
+    """Fast-forward в main упал по другой причине: ошибка git — в сообщении, попытка посчитана."""
+    script = verifier(tmp_path, verify.RESULT)
+    rules, pol, _tree = submit_result(repo, tmp_path, ["python3", str(script)])
+    (repo / ".git" / "index.lock").write_text("", encoding="utf-8")
+    out = auto.command(repo, rules, pol)
+    assert "main не продвинулся" in out
+    assert "index.lock" in out
+    assert "попытка 2" in out
+    assert rg.request_path(repo, "TASK-12").exists()
+
+
+def test_failed_fast_forward_holds_after_attempt_limit(repo: Path, tmp_path: Path) -> None:
+    """Fast-forward падает на последней попытке: карточка ждёт владельца, причина — в отметке."""
+    script = verifier(tmp_path, verify.RESULT)
+    rules, pol, _tree = submit_result(repo, tmp_path, ["python3", str(script)])
+    path = rg.request_path(repo, "TASK-12")
+    request = rg.read_record(path)
+    assert request is not None
+    request["attempt"] = 3  # [verify] max_attempts = 3 по умолчанию
+    rg.write_record(path, request)
+    (repo / ".git" / "index.lock").write_text("", encoding="utf-8")
+    out = auto.command(repo, rules, pol)
+    assert "лимит попыток" in out
+    assert "index.lock" in out
+    assert not path.exists()
+    hold = rg.read_record(repo / ".git/harness/holds/TASK-12.json")
+    assert hold is not None
+    assert "index.lock" in str(hold["note"])
+
+
 def test_chain_wait_does_not_consume_card_slot(repo: Path, tmp_path: Path) -> None:
     """Неготовая цепочка не занимает слот: design с той же зависимостью получает ход."""
     script = verifier(tmp_path, verify.DESIGN)

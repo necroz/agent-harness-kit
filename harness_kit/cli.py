@@ -179,7 +179,9 @@ ONE = (lambda n: n == 1, "нужна одна карточка")
 SOME = (lambda n: n > 0, "нужен номер карточки")
 
 CYCLE_ACTIONS = {
-    "draft": CycleAction(*ONE, lambda repo, a, r: cycle.draft(repo, a.cards[0], r, force=a.force)),
+    "draft": CycleAction(
+        *ONE, lambda repo, a, r: cycle.draft(repo, a.cards[0], r, force=a.force, pol=project_policy())
+    ),
     "start": CycleAction(*ONE, lambda repo, a, r: chainflow.start(repo, a.cards[0], r, project_policy())),
     "status": CycleAction(*ONE, lambda repo, a, r: cycle.status(repo, a.cards[0], r, project_policy())),
     "show": CycleAction(*ONE, lambda repo, a, r: board.show(repo, a.cards[0], r, project_policy())),

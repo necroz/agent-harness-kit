@@ -129,6 +129,11 @@ Worker order:
 5. Stop. The owner runs `harness-kit cycle approve TASK-12`.
 6. Next run: code, tests, review, commit.
 
+With a branch per card (`worker = "card/<ID>"`) `cycle draft` writes the draft
+into the card worktree, also when the command runs from the main directory. A
+draft in the main directory would stay untracked and block the merge of the card
+branch.
+
 `cycle approve` writes `.git/harness/approvals/<ID>.json` with hashes of the card,
 spec and plan. The guard does not let an agent run `cycle approve`, `cycle reject`
 or write these files.
@@ -335,7 +340,11 @@ still an error.
 
 Requests that wait (no worktree, a hold, a dirty `main` branch or an unfinished
 dependency) keep their place and do not consume a `max_cards` slot. If `main` is
-not ready, the message names the branch, detached HEAD or dirty files.
+not ready, the message names the branch, detached HEAD or dirty files. An
+untracked file in the main directory that the merge would overwrite counts too:
+git refuses to overwrite it, so the request waits before the gates and
+`cycle status` shows the reason. A fast-forward that still fails names the git
+error, counts as an attempt and puts the card on hold after `max_attempts`.
 
 Order:
 

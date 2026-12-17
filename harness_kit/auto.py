@@ -562,6 +562,44 @@ def _run_git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
 
 
+def _untracked_in_main(pol: policy.Policy, repo: Path) -> list[str]:
+    """Неотслеженные файлы основного каталога, которые fast-forward перезапишет.
+
+    Git отказывается перезаписывать неотслеженные файлы, даже одинаковые по содержанию.
+    """
+    base = _git(repo, "merge-base", pol.main_branch, "HEAD")
+    if not base:
+        return []
+    changed = _run_git(repo, "diff", "--name-only", "-z", base, "HEAD")
+    others = _run_git(pol.root, "ls-files", "--others", "--exclude-standard", "-z")
+    if changed.returncode != 0 or others.returncode != 0:
+        return []
+    written = set(changed.stdout.split("\0")) - {""}
+    return sorted(path for path in others.stdout.split("\0") if path in written)
+
+
+def _wait_main(pol: policy.Policy, repo: Path, card: str, request: dict[str, Any], reason: str) -> Wait:
+    """Main не готов к слиянию: заявка остаётся, работы нет. Причина — в заявке, её показывает cycle status."""
+    request["wait"] = reason
+    review.write_record(review.request_path(repo, card), request)
+    return Wait(f"{card}: авто: ждёт {pol.main_branch} ({reason}) — заявка остаётся")
+
+
+def _merge_refused(
+    pol: policy.Policy, repo: Path, card: str, request: dict[str, Any], reason: str, settings_: review.Verify
+) -> str:
+    """Fast-forward в main не удался: причина — в сообщении, попытка посчитана. После лимита карточка ждёт владельца."""
+    attempt = int(request.get("attempt", 1)) + 1
+    if attempt > settings_.max_attempts:
+        _hold(pol, card, f"авто: {pol.main_branch} не принимает слияние: {reason[:200]}")
+        _drop(pol, card)
+        return f"{card}: {pol.main_branch} не продвинулся, лимит попыток — ждёт владельца: {reason}"
+    request["attempt"] = attempt
+    review.write_record(review.request_path(repo, card), request)
+    _set_attempt(pol, card, str(request.get("stage") or RESULT), attempt)
+    return f"{card}: {pol.main_branch} не продвинулся: {reason}; проверка повторится, попытка {attempt}"
+
+
 def _cleanup(pol: policy.Policy, request: dict[str, Any], tree: Path, tip: str) -> str:
     branch = str(request.get("branch"))
     if tree.resolve() == pol.root.resolve():
@@ -637,7 +675,13 @@ def _result(
         _drop(pol, card)
         return f"{card}: открытый вопрос — ждёт владельца"
     if not _main_ready(pol):
-        return Wait(f"{card}: авто: ждёт {pol.main_branch} ({_main_block(pol)}) — заявка остаётся")
+        return _wait_main(pol, repo, card, request, _main_block(pol))
+    blocking = _untracked_in_main(pol, repo)
+    if blocking:
+        shown = ", ".join(blocking[:5]) + (f" и ещё {len(blocking) - 5}" if len(blocking) > 5 else "")
+        return _wait_main(pol, repo, card, request, f"неотслеженные файлы мешают слиянию: {shown}")
+    if request.pop("wait", None):  # main готов: прежняя причина ожидания больше не действует
+        review.write_record(review.request_path(pol.root, card), request)
     pending = _requests(pol)
     for dep in chains.acceptance_chain(repo, card, rules, pol)[:-1]:
         if chains.branch_exists(repo, chains.branch_of(dep, pol)):
@@ -722,7 +766,7 @@ def _result(
     tip = _head(repo)
     ff = _run_git(pol.root, "merge", "--ff-only", tip)
     if ff.returncode != 0:
-        return f"{card}: {pol.main_branch} не продвинулся — проверка повторится, заявка остаётся"
+        return _merge_refused(pol, repo, card, request, " ".join(ff.stderr.split())[:300], settings_)
     note = _cleanup(pol, request, repo, tip)
     _accept(pol, card, request, folder, diff, settings_.command, merge_sha=tip, note=note)
     _clear_attempt(pol, card)

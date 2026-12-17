@@ -134,14 +134,33 @@ def _generate(
     return _extract(done.stdout)
 
 
-def draft(repo: Path, card: str, rules: review.Rules, *, force: bool = False) -> str:
-    """Черновик spec.md и plan.md: генератором или каркасом из карточки."""
+def _draft_tree(repo: Path, card: str, rules: review.Rules, pol: Policy | None) -> Path:
+    """Где пишется черновик: дерево карточки, если оно есть, иначе сам репозиторий."""
+    if pol is None or chains.PLACEHOLDER not in pol.worker_branch:
+        return repo
+    from harness_kit import board
+
+    found = chains.card_ids(repo, rules).get(card.casefold(), card)
+    tree = board.card_trees(repo, rules, pol).get(found)
+    return repo if tree is None or tree.path.resolve() == repo.resolve() else tree.path
+
+
+def draft(
+    repo: Path, card: str, rules: review.Rules, *, force: bool = False, pol: Policy | None = None
+) -> str:
+    """Черновик spec.md и plan.md: генератором или каркасом из карточки.
+
+    С веткой на карточку черновик пишется в дерево карточки, даже если команду
+    запустили из основного каталога: каркас в корне остаётся неотслеженным и
+    мешает слиянию результата.
+    """
     cycle = _cycle(rules)
+    repo = _draft_tree(repo, card, rules, pol)
     text = _card(repo, card, rules)
     files = review.card_files(text, rules)
     if not files:
         print(f"cycle: у карточки {card} пустое поле «{rules.files_label}»", file=sys.stderr)
-    spec, plan = cycle.path(card, "spec.md"), cycle.path(card, "plan.md")
+    spec, plan = (repo / rel for rel in cycle.rel_paths(card))
     if not force and (spec.exists() or plan.exists()):
         existing = ", ".join(str(path) for path in (spec, plan) if path.exists())
         raise SystemExit(f"файлы уже есть (--force для перезаписи): {existing}")
@@ -463,7 +482,11 @@ def _before_owner(repo: Path, card: str, rules: review.Rules, spec: bytes, waiti
 
 
 def status(repo: Path, card: str, rules: review.Rules, pol: Policy | None = None) -> str:
-    """Стадия цикла и следующий шаг; отметка «на приёмке» — первой строкой. Ничего не меняет."""
+    """Стадия цикла и следующий шаг; отметка «на приёмке» — первой строкой. Ничего не меняет.
+
+    Причина ожидания main из заявки («wait») — первой строкой: контур пишет её, когда
+    слияние невозможно, а владельцу нужна причина прямо в cycle status и cycle queue.
+    """
     line = stage(repo, card, rules, pol).line
     request = review.read_record(review.request_path(repo, card))
     if request is not None:
@@ -471,6 +494,9 @@ def status(repo: Path, card: str, rules: review.Rules, pol: Policy | None = None
             f"{card}: авто-заявка {request.get('stage')}, попытка {request.get('attempt', 1)}"
             f" (проверит cycle auto)\n{line}"
         )
+        waiting = str(request.get("wait", "")).strip()
+        if waiting:
+            line = f"{card}: ждёт: {waiting}\n{line}"
     path = review.hold_path(repo, card)
     if not path.exists():
         return line
