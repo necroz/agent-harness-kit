@@ -136,6 +136,8 @@ The owner board:
 | `harness-kit cycle show TASK-12` | What is the state of this card? |
 | `harness-kit cycle chain TASK-12` | Is this chain ready to accept? |
 | `harness-kit cycle start TASK-12` | Create the branch and worktree for a card. |
+| `harness-kit cycle context TASK-12` | Show the card context gathered from the worktree and project memory. |
+| `harness-kit cycle reconcile` | Preview queue stage changes as JSON; read-only. |
 | `harness-kit cycle next --session NAME` | Select and lease the first eligible card from the Russian Markdown queue. Use `--check` to preview. |
 | `harness-kit cycle claim TASK-12` | Take the card under a lease; code 2 — not eligible, take the next one. |
 | `harness-kit cycle heartbeat TASK-12` | Extend the lease on a long step. |
@@ -209,7 +211,7 @@ second run is safe: the kit replaces its own records and keeps foreign hooks in
 
 ## Status and boundaries
 
-- **Tests:** 1059, green in CI on Python 3.11, 3.12, 3.13 and 3.14. Ruff is clean.
+- **Tests:** 1177, green in CI on Python 3.11, 3.12, 3.13 and 3.14. Ruff is clean.
 - **Live runs:** the guard and the worker are tested live with ZCode and
   OpenCode 2.3.0. Claude Code and Codex hook formats follow their documentation
   and are covered by tests with sample events; live runs are still pending.

@@ -151,11 +151,11 @@ The hold mark: while the owner is accepting a card, the worker must not take it.
    also matches.
 3. After merging or returning the card, run `harness-kit cycle release <ID> …`.
 
-Owner board and chain commands. `show`, `chain` and `queue` only read. `start` and
-`accept-chain` change branches, worktrees and `main`. All commands run from the
-main directory and find the card worktree by the branch from `[branches] worker`
-(for example `card/<ID>`, case-insensitive). If the branch name has no `<ID>`,
-cards are read from the main directory.
+Owner board and chain commands. `show`, `chain`, `queue`, `context` and
+`reconcile` only read. `start` and `accept-chain` change branches, worktrees
+and `main`. All commands run from the main directory and find the card worktree
+by the branch from `[branches] worker` (for example `card/<ID>`, case-insensitive).
+If the branch name has no `<ID>`, cards are read from the main directory.
 
 - `harness-kit cycle show <ID>` — card heading, worktree, stage, acceptance
   criteria from `spec.md`, summary from `report.md`, branch commits above `main`,
@@ -182,7 +182,9 @@ cards are read from the main directory.
   The optional Linux adapter [queue_timer.py](../examples/queue_timer.py)
   runs from the main checkout. It requires the project's `scripts/queue_stage.py`
   locking and atomic update helpers, `.venv/bin/python scripts/worker_slots.py --free`
-  and `~/.local/bin/harness-kit`. Run with `--preview` for a read-only comparison.
+  and `~/.local/bin/harness-kit`. These scripts are project-specific and are not
+  part of the kit; the example shows an adapter for a project with such helpers.
+  Run with `--preview` for a read-only comparison.
   In normal mode it syncs stages before and after `cycle auto`. An accepted
   design, a merge, a return or a conflict triggers an availability check.
   At most two paused workers wake, bounded by free slots. When all slots are
@@ -330,6 +332,10 @@ answer with a non-empty evidence string. When a question fails and `fixes` is
 empty, the loop builds the fixes from the failed questions and their evidence —
 no second verifier call. A missing answer, a duplicate, or an empty evidence is
 still an error.
+
+Requests that wait (no worktree, a hold, a dirty `main` branch or an unfinished
+dependency) keep their place and do not consume a `max_cards` slot. If `main` is
+not ready, the message names the branch, detached HEAD or dirty files.
 
 Order:
 
