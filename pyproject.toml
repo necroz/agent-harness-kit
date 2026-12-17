@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-harness-kit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Guardrails for autonomous coding agents: PreToolUse guard, review gate, git hooks and worker memory for ZCode, Claude Code, Codex and OpenCode"
 readme = "README.md"
 license = { text = "MIT" }

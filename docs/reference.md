@@ -667,7 +667,7 @@ with `--no-verify`.
 
 ## Tested and not tested
 
-- Tests: `python3 -m pytest` (1059).
+- Tests: `python3 -m pytest` (1189).
 - Hook formats for Claude Code and Codex come from their documentation
   (November 2026) and are covered by tests with sample events. Live runs in these
   agents have not been done yet.

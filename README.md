@@ -211,7 +211,7 @@ second run is safe: the kit replaces its own records and keeps foreign hooks in
 
 ## Status and boundaries
 
-- **Tests:** 1177, green in CI on Python 3.11, 3.12, 3.13 and 3.14. Ruff is clean.
+- **Tests:** 1189, green in CI on Python 3.11, 3.12, 3.13 and 3.14. Ruff is clean.
 - **Live runs:** the guard and the worker are tested live with ZCode and
   OpenCode 2.3.0. Claude Code and Codex hook formats follow their documentation
   and are covered by tests with sample events; live runs are still pending.
