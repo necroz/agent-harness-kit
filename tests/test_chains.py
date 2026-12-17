@@ -203,5 +203,24 @@ def test_code_committed_ignores_artifacts(repo: Path, rules: rg.Rules) -> None:
     assert chains.code_committed(repo, rules, "main") is False
 
 
+def test_work_committed_counts_documentation(repo: Path, rules: rg.Rules) -> None:
+    git(repo, "checkout", "-q", "-b", "card/task-12")
+    assert chains.work_committed(repo, rules, "main") is False
+    (repo / "docs" / "notes.md").write_text("# заметки\n", encoding="utf-8")
+    git(repo, "add", "docs/notes.md")
+    git(repo, "commit", "-q", "-m", "TASK-12: документ")
+    assert chains.work_committed(repo, rules, "main") is True
+
+
+def test_work_committed_ignores_artifacts(repo: Path, rules: rg.Rules) -> None:
+    git(repo, "checkout", "-q", "-b", "card/task-12")
+    folder = repo / "docs" / "cycle" / "TASK-12"
+    folder.mkdir(parents=True)
+    (folder / "spec.md").write_text("# спека\n", encoding="utf-8")
+    git(repo, "add", "docs/cycle")
+    git(repo, "commit", "-q", "-m", "TASK-12: спека")
+    assert chains.work_committed(repo, rules, "main") is False
+
+
 def test_board_card_ids_still_available(repo: Path, rules: rg.Rules) -> None:
     assert board.card_ids(repo, rules)["task-12"] == "TASK-12"

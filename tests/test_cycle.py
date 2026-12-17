@@ -854,6 +854,15 @@ def test_ready_requires_committed_code(repo: Path, rules: rg.Rules, chain_pol: p
     assert cycle.ready(repo, "TASK-12", rules, chain_pol) is True
 
 
+def test_ready_true_for_committed_docs(repo: Path, rules: rg.Rules, chain_pol: policy.Policy) -> None:
+    commit_artifacts(repo)
+    assert cycle.ready(repo, "TASK-12", rules, chain_pol) is False
+    (repo / "docs" / "notes.md").write_text("# заметки\n", encoding="utf-8")
+    git(repo, "add", "docs/notes.md")
+    git(repo, "commit", "-q", "-m", "TASK-12: документ")
+    assert cycle.ready(repo, "TASK-12", rules, chain_pol) is True
+
+
 def test_ready_false_with_open_question(repo: Path, rules: rg.Rules, chain_pol: policy.Policy) -> None:
     folder = repo / "docs/cycle/TASK-12"
     folder.mkdir(parents=True)

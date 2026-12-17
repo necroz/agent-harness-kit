@@ -128,6 +128,30 @@ def test_result_approve_writes_acceptance(repo: Path, tmp_path: Path) -> None:
     assert not rg.request_path(repo, "TASK-12").exists()
 
 
+def test_result_approves_docs_only_card(repo: Path, tmp_path: Path) -> None:
+    """Документная карточка: работа вне code_paths проходит подачу и приёмку result."""
+    script = verifier(tmp_path, 7)
+    (repo / "harness.toml").write_text(harness(tmp_path, ["python3", str(script)]), encoding="utf-8")
+    git(repo, "add", "harness.toml")
+    git(repo, "commit", "-q", "-m", "init: harness")
+    tree = add_tree(repo)
+    folder = tree / "docs/cycle/TASK-12"
+    folder.mkdir(parents=True)
+    (folder / "spec.md").write_text(SPEC, encoding="utf-8")
+    (folder / "plan.md").write_text("# план\n", encoding="utf-8")
+    (tree / "ARCHITECTURE.md").write_text("# архитектура\n\nНовый раздел.\n", encoding="utf-8")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-q", "-m", "TASK-12: spec, plan и документ")
+    rules, pol = load(repo)
+    cycle.approve_auto(tree, "TASK-12", rules, verifier=["python3", str(script)], evidence="auto/TASK-12/1-design")
+    assert auto.submit(tree, "TASK-12", rules, pol) == "TASK-12: заявка result, попытка 1"
+    out = auto.command(repo, rules, pol)
+    assert "результат принят" in out
+    record = rg.read_record(rg.acceptance_path(repo, "TASK-12"))
+    assert record is not None and record["verdict"] == "approve"
+    assert (repo / "ARCHITECTURE.md").read_text(encoding="utf-8").startswith("# архитектура")
+
+
 def test_result_fix(repo: Path, tmp_path: Path) -> None:
     script = verifier(tmp_path, 7, fix=True)
     rules, pol, tree = setup(repo, tmp_path, ["python3", str(script)])

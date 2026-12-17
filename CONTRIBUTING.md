@@ -26,7 +26,7 @@ works from the clone.
 ## Check your change
 
 ```bash
-python3 -m pytest -q      # 1183 tests
+python3 -m pytest -q      # 1189 tests
 ruff check .              # lint
 ```
 

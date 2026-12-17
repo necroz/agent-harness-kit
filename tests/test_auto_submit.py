@@ -110,19 +110,41 @@ def test_submit_result_after_design_approval(repo: Path) -> None:
     assert auto.submit(repo, "TASK-12", rules, pol) == "TASK-12: заявка result, попытка 1"
 
 
-def test_submit_refuses_code_before_design(repo: Path) -> None:
-    artifacts(repo)
-    code(repo)
-    rules, pol = load(repo)
-    with pytest.raises(SystemExit, match="код до приёмки"):
-        auto.submit(repo, "TASK-12", rules, pol)
-
-
-def test_submit_refuses_result_without_code(repo: Path) -> None:
+def test_submit_result_with_docs_only(repo: Path) -> None:
     artifacts(repo)
     rules, pol = load(repo)
     cycle.approve_auto(repo, "TASK-12", rules, verifier=["python3"], evidence="auto/TASK-12/1-design")
-    with pytest.raises(SystemExit, match="кода нет"):
+    (repo / "docs" / "notes.md").write_text("# заметки\n", encoding="utf-8")
+    git(repo, "add", "docs/notes.md")
+    git(repo, "commit", "-q", "-m", "TASK-12: документ")
+    assert auto.submit(repo, "TASK-12", rules, pol) == "TASK-12: заявка result, попытка 1"
+
+
+def test_submit_refuses_changes_before_design(repo: Path) -> None:
+    artifacts(repo)
+    code(repo)
+    rules, pol = load(repo)
+    with pytest.raises(SystemExit, match="изменения до приёмки"):
+        auto.submit(repo, "TASK-12", rules, pol)
+
+
+def test_submit_refuses_result_without_work(repo: Path) -> None:
+    artifacts(repo)
+    rules, pol = load(repo)
+    cycle.approve_auto(repo, "TASK-12", rules, verifier=["python3"], evidence="auto/TASK-12/1-design")
+    with pytest.raises(SystemExit, match="работы"):
+        auto.submit(repo, "TASK-12", rules, pol)
+
+
+def test_submit_refuses_result_with_artifacts_only(repo: Path) -> None:
+    artifacts(repo)
+    rules, pol = load(repo)
+    cycle.approve_auto(repo, "TASK-12", rules, verifier=["python3"], evidence="auto/TASK-12/1-design")
+    report = repo / "docs" / "cycle" / "TASK-12" / "report.md"
+    report.write_text("# отчёт\n", encoding="utf-8")
+    git(repo, "add", "docs/cycle/TASK-12/report.md")
+    git(repo, "commit", "-q", "-m", "TASK-12: отчёт")
+    with pytest.raises(SystemExit, match="работы"):
         auto.submit(repo, "TASK-12", rules, pol)
 
 

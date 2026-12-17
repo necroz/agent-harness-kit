@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from harness_kit import review
-from harness_kit.policy import Policy
+from harness_kit.policy import POLICY_FILE, Policy
 
 PLACEHOLDER = "<ID>"
 
@@ -75,10 +75,30 @@ def fresh(repo: Path, base: str, branch: str) -> bool:
     return done.returncode == 0
 
 
+def _diff_names(repo: Path, base: str) -> list[str] | None:
+    """Файлы диффа ветки от точки ветвления; None — git не отработал."""
+    done = subprocess.run(
+        ["git", "-C", str(repo), "diff", "--name-only", f"{base}...HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        return None
+    return [f for f in done.stdout.splitlines() if f]
+
+
 def touches_code(files: Sequence[str], rules: review.Rules) -> bool:
     if rules.code_paths is not None:
         return any(rules.code_paths.search(f) for f in files)
     return any(not review.is_artifact(f, rules) for f in files)
+
+
+def touches_work(files: Sequence[str], rules: review.Rules) -> bool:
+    """Работа по карточке: файлы вне артефактов цикла, файла очереди и политики проекта."""
+    cycle = rules.cycle
+    managed = {POLICY_FILE, cycle.queue_file if cycle is not None else ""} - {""}
+    return any(not review.is_artifact(f, rules) and f not in managed for f in files)
 
 
 def code_committed(repo: Path, rules: review.Rules, base: str) -> bool:
@@ -87,15 +107,18 @@ def code_committed(repo: Path, rules: review.Rules, base: str) -> bool:
     Дифф считается от точки ветвления: код, добавленный в базу после ветвления,
     не считается кодом карточки.
     """
-    done = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-only", f"{base}...HEAD"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if done.returncode != 0:
-        return False
-    return touches_code([f for f in done.stdout.splitlines() if f], rules)
+    files = _diff_names(repo, base)
+    return files is not None and touches_code(files, rules)
+
+
+def work_committed(repo: Path, rules: review.Rules, base: str) -> bool:
+    """Ветка содержит коммиты работы сверх базы: файлы вне артефактов цикла.
+
+    Документная карточка (ARCHITECTURE.md, docs/domain/…) проходит цикл наравне
+    с карточкой кода. Дифф, как и у code_committed, — от точки ветвления.
+    """
+    files = _diff_names(repo, base)
+    return files is not None and touches_work(files, rules)
 
 
 def acceptance_chain(repo: Path, card: str, rules: review.Rules, pol: Policy) -> list[str]:

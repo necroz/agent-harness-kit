@@ -90,6 +90,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is allowed, and `cd` into the card worktree no longer blocks read-only
   `cycle status`/`show`. Fixed a guard crash on Bash segments that are pure
   variable assignments.
+- Documentation-only cards pass the cycle: `chains.work_committed` counts
+  committed files outside cycle artifacts, `harness.toml` and the queue file
+  as the card's work. `cycle submit`, `cycle ready`, `cycle accept-chain`, the
+  `Design`/`Build` status and the post-rejection fix check no longer require a
+  `[review] code_paths` match, so a documentation card reaches the result stage
+  and a ready acceptance chain instead of failing with no code in the diff.
 
 ## [0.1.0] - 2026-11-27
 

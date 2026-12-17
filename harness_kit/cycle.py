@@ -382,10 +382,10 @@ def _rejection_status(
         review.sha(spec),
         review.sha(plan),
     )
-    fixed_code = _code_after(repo, rules, base, str(rejection.get("rejected_at", "")))
+    fixed_work = _work_after(repo, rules, base, str(rejection.get("rejected_at", "")))
     fixed_report = _report_after(repo, _cycle(rules), card, base, str(rejection.get("rejected_at", "")))
     auto = rejection.get("mode") == "auto"
-    if fixed_artifacts or fixed_code or fixed_report:
+    if fixed_artifacts or fixed_work or fixed_report:
         if auto:
             return Stage(
                 f"{card}: {label} — отказ авто-приёмки: {detail}. Правки закоммичены."
@@ -404,8 +404,8 @@ def _rejection_status(
     return Stage(f"{card}: Design — отказ владельца: {reason}. Исправьте спеку и план или код и закоммитьте правки.")
 
 
-def _code_after(repo: Path, rules: review.Rules, base: str | None, since: str) -> bool:
-    """Коммиты кода позже момента отказа (committer date)."""
+def _work_after(repo: Path, rules: review.Rules, base: str | None, since: str) -> bool:
+    """Коммиты работы (файлы вне артефактов) позже момента отказа (committer date)."""
     if base is None or not since:
         return False
     done = subprocess.run(
@@ -416,7 +416,7 @@ def _code_after(repo: Path, rules: review.Rules, base: str | None, since: str) -
     )
     if done.returncode != 0:
         return False
-    return chains.touches_code([f for f in done.stdout.splitlines() if f], rules)
+    return chains.touches_work([f for f in done.stdout.splitlines() if f], rules)
 
 
 def _report_after(repo: Path, cyc: review.Cycle, card: str, base: str | None, since: str) -> bool:
@@ -526,7 +526,7 @@ def ready(repo: Path, card: str, rules: review.Rules, pol: Policy) -> bool:
         fixed = _rejection_status(repo, card, rules, base, rejection, spec, plan)
         if fixed.waits != WAITS_DECISION:
             return False
-    if not chains.code_committed(repo, rules, base):
+    if not chains.work_committed(repo, rules, base):
         return False
     approval = review.read_record(review.approval_path(repo, card))
     return approval is None or review.approval_matches(approval, text, spec, plan, rules)
@@ -567,7 +567,7 @@ def _stage(repo: Path, card: str, rules: review.Rules, pol: Policy | None = None
     if not review.clean_paths(repo, cycle.rel_paths(card)):
         return uncommitted
     base = chains.base_of(repo, card, rules, pol) if pol is not None else None
-    committed = base is not None and chains.code_committed(repo, rules, base) and not review.needs_review(repo, rules)
+    committed = base is not None and chains.work_committed(repo, rules, base) and not review.needs_review(repo, rules)
     rejection = review.read_record(review.rejection_path(repo, card))
     if rejection is not None:
         return _before_owner(repo, card, rules, spec, _rejection_status(repo, card, rules, base, rejection, spec, plan))

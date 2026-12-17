@@ -87,11 +87,11 @@ def submit(
     approval = review.read_record(review.approval_path(repo, card))
     design_ok = approval is not None and review.approval_matches(approval, text, spec, plan, rules)
     base = chains.base_of(repo, card, rules, pol)
-    code = chains.code_committed(repo, rules, base)
-    if not design_ok and code:
-        raise SystemExit(f"{card}: код до приёмки спеки: авто-режим требует принять спеку и план до кода")
-    if design_ok and not code:
-        raise SystemExit(f"{card}: кода нет: сначала закоммитьте код по принятой спеке")
+    work = chains.work_committed(repo, rules, base)
+    if not design_ok and work:
+        raise SystemExit(f"{card}: изменения до приёмки спеки: авто-режим требует сначала принять спеку и план")
+    if design_ok and not work:
+        raise SystemExit(f"{card}: работы по карточке нет: сначала закоммитьте изменения по принятой спеке")
     stage = RESULT if design_ok else DESIGN
     rejection = review.read_record(review.rejection_path(repo, card))
     attempt = 1
@@ -102,7 +102,7 @@ def submit(
                 review.sha(spec),
                 review.sha(plan),
             )
-            changed = changed or cycle._code_after(repo, rules, base, str(rejection.get("rejected_at", "")))
+            changed = changed or cycle._work_after(repo, rules, base, str(rejection.get("rejected_at", "")))
             changed = changed or cycle._report_after(repo, cyc, card, base, str(rejection.get("rejected_at", "")))
             if not changed:
                 raw_fixes = rejection.get("fixes", [])
